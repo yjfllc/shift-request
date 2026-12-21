@@ -7,7 +7,7 @@
   <title>自社便シフト管理</title>
   <link rel="stylesheet" href="./shift.css">
   <script defer src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
-  <script defer src="./shift.js"></script>
+  <script defer src="./shift.js?v=enrollment-1"></script>
 </head>
 <body>
   <header><div class="wrap">
@@ -29,6 +29,11 @@
       <form id="request-form">
         <label for="requested-name">勤務先での氏名</label>
         <input id="requested-name" maxlength="60" required>
+        <fieldset>
+          <legend>利用したい機能</legend>
+          <label><input type="checkbox" id="request-apply"> シフト申請</label>
+          <label><input type="checkbox" id="request-view"> シフト確認</label>
+        </fieldset>
         <button class="primary">利用を申請</button>
       </form>
     </section>
