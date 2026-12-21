@@ -145,17 +145,32 @@ function drawUsers(data) {
     info.textContent = {pending: '承認待ち', approved: '承認済み', stopped: '停止中'}[user.status];
     const staff = document.createElement('select');
     staff.setAttribute('aria-label', user.requested + 'に割り当てるスタッフ');
-    staff.add(new Option('スタッフを選択', ''));
+    staff.add(new Option('申請名で自動登録（シフト申請を許可する場合）', ''));
     for (const person of data.staff) staff.add(new Option(person.name, person.key));
-    staff.value = user.staff || '';
+    const requestedKey = user.requested.normalize('NFKC').replace(/\s/gu, '');
+    const match = data.staff.find(person => person.key === requestedKey);
+    staff.value = user.staff || match?.key || '';
+    const staffHelp = document.createElement('p');
+    staffHelp.className = 'help';
     const permissions = ['apply', 'view'].map((key, index) => {
       const label = document.createElement('label');
       const input = document.createElement('input');
       input.type = 'checkbox';
-      input.checked = user.status === 'pending' ? true : user[key];
+      input.checked = user.status === 'pending'
+        ? !user.requestScope || user.requestScope === 'both' || user.requestScope === key
+        : user[key];
       label.append(input, index === 0 ? ' シフト申請を許可' : ' シフト確認を許可');
       return {label, input};
     });
+    const showStaffHelp = () => {
+      const auto = !staff.value && permissions[0].input.checked;
+      staffHelp.textContent = auto && !match
+        ? '「' + user.requested + '」をスタッフに追加します。勤務条件は未設定で登録されます。'
+        : '';
+    };
+    staff.addEventListener('change', showStaffHelp);
+    permissions[0].input.addEventListener('change', showStaffHelp);
+    showStaffHelp();
     const save = document.createElement('button');
     save.className = 'primary';
     save.textContent = user.status === 'approved' ? '権限を更新' : '利用を承認';
@@ -164,14 +179,15 @@ function drawUsers(data) {
     stop.textContent = '利用を停止';
     stop.disabled = user.status === 'stopped';
     const update = (button, status) => busy(button, async () => {
-      await adminCall('adminUser', {userId: user.id, status, staff: staff.value,
+      await adminCall('adminUser', {userId: user.id, status, staff: staff.value, autoStaff: !staff.value,
         apply: permissions[0].input.checked, view: permissions[1].input.checked});
       drawUsers(await adminCall('adminList'));
-      notice('権限を更新しました。', false, 'feedback');
+      notice(status === 'stopped' ? '利用を停止しました。' :
+        user.status === 'approved' ? '権限を更新しました。' : '利用を承認しました。', false, 'feedback');
     });
     save.addEventListener('click', () => update(save, 'approved'));
     stop.addEventListener('click', () => update(stop, 'stopped'));
-    item.append(title, info, staff, ...permissions.map(entry => entry.label), save, stop);
+    item.append(title, info, staff, staffHelp, ...permissions.map(entry => entry.label), save, stop);
     list.append(item);
   }
 }
@@ -234,6 +250,8 @@ async function start() {
     return;
   }
   if (self.status === 'new') {
+    get('request-apply').checked = page !== 'view';
+    get('request-view').checked = page === 'view';
     get('request').hidden = false;
     notice('初めて利用する場合は、管理者に利用申請を送信してください。');
     return;
@@ -258,10 +276,13 @@ for (const value of ['off', 'work']) get(value).addEventListener('click', () => 
 get('request-form').addEventListener('submit', event => {
   event.preventDefault();
   busy(event.submitter, async () => {
-    const result = await call('request', {name: get('requested-name').value});
+    const apply = get('request-apply').checked;
+    const view = get('request-view').checked;
+    if (!apply && !view) throw Error('利用したい機能を1つ以上選んでください。');
+    const result = await call('request', {name: get('requested-name').value, requestScope: apply && view ? 'both' : apply ? 'apply' : 'view'});
     get('request').hidden = true;
     notice(result.status === 'pending' ? '管理者に利用申請を送りました。' : '利用状況を確認するため画面を開き直してください。');
-  });
+  }, 'status');
 });
 get('application').addEventListener('submit', event => {
   event.preventDefault();
