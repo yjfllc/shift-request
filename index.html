@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>自社便シフト希望</title>
+</head>
+<body>
+<h1>シフトシステム接続テスト</h1>
+<p id="status">接続中...</p>
+<script>
+const API = "https://script.google.com/macros/s/AKfycbzY3318eDZ3vZ8cyrwbfN5D5OGMrfoW8pj6QZ4s2w5-b2bAJeej57oPsaX8Y92R2aSzsw/exec";
+
+fetch(API + "?action=load")
+  .then(res => res.json())
+  .then(data => {
+    document.getElementById("status").textContent =
+      "接続成功：" + data.key;
+  })
+  .catch(() => {
+    document.getElementById("status").textContent =
+      "接続失敗";
+  });
+</script>
+</body>
+</html>
