@@ -1,0 +1,321 @@
+'use strict';
+
+const API = 'https://script.google.com/macros/s/AKfycbzY3318eDZ3vZ8cyrwbfN5D5OGMrfoW8pj6QZ4s2w5-b2bAJeej57oPsaX8Y92R2aSzsw/exec';
+const LIFF_ID = '2013329727-QzcHqmJa';
+const get = id => document.getElementById(id);
+const weekdays = ['日', '月', '火', '水', '木', '金', '土'];
+const selectedDates = {off: new Set(), work: new Set()};
+let mode = 'off';
+let application;
+let adminPassword = '';
+let editable;
+let attemptedApplication;
+let attemptedChange;
+
+function notice(message, failed = false, target = 'status') {
+  get(target).textContent = message;
+  get(target).dataset.kind = failed ? 'error' : '';
+}
+
+async function call(action, fields = {}) {
+  const token = liff.getIDToken();
+  if (!token) throw Error('LINEから開き直してログインしてください。');
+  const response = await fetch(API, {
+    method: 'POST',
+    credentials: 'omit',
+    headers: {'Content-Type': 'text/plain;charset=UTF-8'},
+    body: JSON.stringify({action, idToken: token, ...fields}),
+  });
+  if (!response.ok) throw Error('通信できませんでした。時間をおいて再度お試しください。');
+  const result = await response.json();
+  if (!result.ok) throw Error(result.message);
+  return result.result;
+}
+
+function adminCall(action, fields = {}) {
+  return call(action, {...fields, password: adminPassword});
+}
+
+function options(element, list, label, value, selected) {
+  element.replaceChildren(...list.map(item => new Option(label(item), value(item))));
+  if (selected !== undefined) element.value = selected;
+}
+
+async function busy(button, task, target = 'feedback') {
+  button.disabled = true;
+  notice('', false, target);
+  try {
+    await task();
+  } catch (error) {
+    notice(error.message || '処理に失敗しました。', true, target);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function drawCalendar() {
+  get('off').setAttribute('aria-pressed', String(mode === 'off'));
+  get('work').setAttribute('aria-pressed', String(mode === 'work'));
+  get('calendar').dataset.mode = mode;
+  get('help').textContent = mode === 'off' ? '休みたい日を選んでください。希望なしでも送信できます。' :
+    '日曜・月曜のうち、出勤したい日を選んでください。';
+  get('count').textContent = '休み希望 ' + selectedDates.off.size + '日 ／ 追加出勤 ' + selectedDates.work.size + '日';
+  for (const button of get('calendar').querySelectorAll('button')) {
+    button.disabled = mode === 'work' && button.dataset.optIn !== 'true';
+    button.setAttribute('aria-pressed', String(selectedDates[mode].has(button.dataset.day)));
+    button.setAttribute('aria-label', button.dataset.day + (mode === 'off' ? ' 休み希望' : ' 追加出勤'));
+  }
+}
+
+function openApplication(data) {
+  application = data;
+  get('person').textContent = data.name + 'さんの希望日カレンダー';
+  get('period').textContent = data.key + '分 ／ 締切 ' + data.deadline + '（日本時間）';
+  const calendar = get('calendar');
+  calendar.replaceChildren();
+  for (const weekday of weekdays) {
+    const cell = document.createElement('span');
+    cell.textContent = weekday;
+    calendar.append(cell);
+  }
+  for (let i = 0; i < data.days[0].weekday; i++) calendar.append(document.createElement('span'));
+  for (const day of data.days) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'date';
+    button.textContent = day.date;
+    button.dataset.day = day.label;
+    button.dataset.optIn = String(day.optIn);
+    button.addEventListener('click', () => {
+      const dates = selectedDates[mode];
+      if (!dates.delete(day.label)) {
+        dates.add(day.label);
+        selectedDates[mode === 'off' ? 'work' : 'off'].delete(day.label);
+      }
+      drawCalendar();
+    });
+    calendar.append(button);
+  }
+  drawCalendar();
+  get('application').hidden = false;
+}
+
+function requestId(previous, body) {
+  const content = JSON.stringify(body);
+  return previous?.content === content ? previous : {content, id: crypto.randomUUID()};
+}
+
+function drawSchedule(data) {
+  get('viewer').hidden = false;
+  const container = get('schedule');
+  container.replaceChildren();
+  options(get('view-month'), data.months, String, String, data.key);
+  if (!data.key) {
+    container.textContent = '公開済みのシフトがありません。';
+    return;
+  }
+  const table = document.createElement('table');
+  const head = table.createTHead().insertRow();
+  const body = table.createTBody();
+  for (const label of ['日付', 'F休', ...data.rows.map(row => row.name)]) {
+    const cell = document.createElement('th');
+    cell.scope = 'col';
+    cell.textContent = label;
+    head.append(cell);
+  }
+  for (const [index, day] of data.days.entries()) {
+    const row = body.insertRow();
+    for (const value of [day.date + '日 (' + weekdays[day.weekday] + ')',
+      data.holidays[index], ...data.rows.map(person => person.shifts[index] || '休')]) {
+      row.insertCell().textContent = value;
+    }
+  }
+  container.append(table);
+}
+
+function drawUsers(data) {
+  const list = get('users');
+  list.replaceChildren();
+  if (!data.users.length) list.textContent = '利用申請はありません。';
+  for (const user of data.users) {
+    const item = document.createElement('fieldset');
+    const title = document.createElement('legend');
+    title.textContent = user.requested + ' ／ ' + user.display;
+    const info = document.createElement('p');
+    info.textContent = {pending: '承認待ち', approved: '承認済み', stopped: '停止中'}[user.status];
+    const staff = document.createElement('select');
+    staff.setAttribute('aria-label', user.requested + 'に割り当てるスタッフ');
+    staff.add(new Option('スタッフを選択', ''));
+    for (const person of data.staff) staff.add(new Option(person.name, person.key));
+    staff.value = user.staff || '';
+    const permissions = ['apply', 'view'].map((key, index) => {
+      const label = document.createElement('label');
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.checked = user.status === 'pending' ? true : user[key];
+      label.append(input, index === 0 ? ' シフト申請を許可' : ' シフト確認を許可');
+      return {label, input};
+    });
+    const save = document.createElement('button');
+    save.className = 'primary';
+    save.textContent = user.status === 'approved' ? '権限を更新' : '利用を承認';
+    const stop = document.createElement('button');
+    stop.className = 'secondary';
+    stop.textContent = '利用を停止';
+    stop.disabled = user.status === 'stopped';
+    const update = (button, status) => busy(button, async () => {
+      await adminCall('adminUser', {userId: user.id, status, staff: staff.value,
+        apply: permissions[0].input.checked, view: permissions[1].input.checked});
+      drawUsers(await adminCall('adminList'));
+      notice('権限を更新しました。', false, 'feedback');
+    });
+    save.addEventListener('click', () => update(save, 'approved'));
+    stop.addEventListener('click', () => update(stop, 'stopped'));
+    item.append(title, info, staff, ...permissions.map(entry => entry.label), save, stop);
+    list.append(item);
+  }
+}
+
+function selectedCell() {
+  return editable?.rows.find(row => row.key === get('edit-staff').value)?.shifts[Number(get('edit-day').value) - 1] || '';
+}
+
+async function openEditor(key) {
+  editable = await adminCall('adminView', {key});
+  get('change').hidden = !editable.key || !editable.rows.length;
+  get('no-edit').hidden = !get('change').hidden;
+  if (get('change').hidden) return;
+  options(get('edit-month'), editable.months, String, String, editable.key);
+  options(get('edit-staff'), editable.rows, row => row.name, row => row.key);
+  options(get('edit-day'), editable.days, day => day.date + '日', day => day.date);
+  get('edit-value').value = selectedCell();
+}
+
+function menuImage() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 2500;
+  canvas.height = 1686;
+  const context = canvas.getContext('2d');
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  for (const [x, y, width, color, label] of [
+    [0, 0, 1250, '#116452', 'シフト申請'],
+    [1250, 0, 1250, '#19354a', 'シフト確認'],
+    [0, 843, 2500, '#102535', '管理者ページ'],
+  ]) {
+    context.fillStyle = color;
+    context.fillRect(x, y, width, 843);
+    context.fillStyle = '#fff';
+    context.font = 'bold 142px system-ui, "Hiragino Sans", Meiryo, sans-serif';
+    context.fillText(label, x + width / 2, y + 421);
+  }
+  return canvas.toDataURL('image/png').split(',')[1];
+}
+
+async function start() {
+  await liff.init({liffId: LIFF_ID});
+  const page = new URL(location.href).searchParams.get('page') || 'apply';
+  for (const link of document.querySelectorAll('nav a')) {
+    if (link.getAttribute('href') === '?page=' + page) link.setAttribute('aria-current', 'page');
+  }
+  if (!liff.isLoggedIn()) {
+    notice('シフト管理にはLINEログインが必要です。');
+    get('login').hidden = false;
+    get('login-button').onclick = () => liff.login({redirectUri: location.origin + location.pathname +
+      '?page=' + (['apply', 'view', 'admin'].includes(page) ? page : 'apply')});
+    return;
+  }
+  const self = await call('me');
+  get('admin-link').hidden = !self.admin;
+  notice('');
+  if (page === 'admin') {
+    if (!self.admin) throw Error('管理者権限がありません。');
+    get('admin').hidden = false;
+    return;
+  }
+  if (self.status === 'new') {
+    get('request').hidden = false;
+    notice('初めて利用する場合は、管理者に利用申請を送信してください。');
+    return;
+  }
+  if (self.status !== 'approved') {
+    notice(self.status === 'pending' ? '管理者の承認待ちです。' : '利用が停止されています。');
+    return;
+  }
+  if (page === 'view') {
+    if (!self.view) throw Error('シフト確認の権限がありません。');
+    drawSchedule(await call('view'));
+    return;
+  }
+  if (!self.apply) throw Error('シフト申請の権限がありません。');
+  openApplication(await call('load'));
+}
+
+for (const value of ['off', 'work']) get(value).addEventListener('click', () => {
+  mode = value;
+  drawCalendar();
+});
+get('request-form').addEventListener('submit', event => {
+  event.preventDefault();
+  busy(event.submitter, async () => {
+    const result = await call('request', {name: get('requested-name').value});
+    get('request').hidden = true;
+    notice(result.status === 'pending' ? '管理者に利用申請を送りました。' : '利用状況を確認するため画面を開き直してください。');
+  });
+});
+get('application').addEventListener('submit', event => {
+  event.preventDefault();
+  busy(event.submitter, async () => {
+    const body = {key: application.key, off: [...selectedDates.off].sort(),
+      work: [...selectedDates.work].sort(), other: get('other').value};
+    attemptedApplication = requestId(attemptedApplication, body);
+    await call('submit', {...body, requestId: attemptedApplication.id});
+    attemptedApplication = undefined;
+    notice('希望を送信しました。修正する場合は希望をすべて入力して再送信してください。', false, 'feedback');
+  });
+});
+get('view-month').addEventListener('change', async () => {
+  try { drawSchedule(await call('view', {key: get('view-month').value})); }
+  catch (error) { notice(error.message, true, 'feedback'); }
+});
+get('admin-auth').addEventListener('submit', event => {
+  event.preventDefault();
+  busy(event.submitter, async () => {
+    const password = get('password').value;
+    const data = await call('adminList', {password});
+    adminPassword = password;
+    get('password').value = '';
+    drawUsers(data);
+    await openEditor();
+    get('admin-auth').hidden = true;
+    get('admin-panel').hidden = false;
+  });
+});
+get('edit-month').addEventListener('change', async () => {
+  try { await openEditor(get('edit-month').value); }
+  catch (error) { notice(error.message, true, 'feedback'); }
+});
+for (const id of ['edit-staff', 'edit-day']) get(id).addEventListener('change', () => {
+  get('edit-value').value = selectedCell();
+});
+get('change').addEventListener('submit', event => {
+  event.preventDefault();
+  busy(event.submitter, async () => {
+    const body = {key: editable.key, staff: get('edit-staff').value,
+      day: Number(get('edit-day').value), before: selectedCell(), value: get('edit-value').value};
+    attemptedChange = requestId(attemptedChange, body);
+    await adminCall('adminChange', {...body, requestId: attemptedChange.id});
+    attemptedChange = undefined;
+    await openEditor(body.key);
+    get('edit-staff').value = body.staff;
+    get('edit-day').value = String(body.day);
+    get('edit-value').value = selectedCell();
+    notice('シフトを更新しました。', false, 'feedback');
+  });
+});
+get('menu-button').addEventListener('click', event => busy(event.currentTarget, async () => {
+  await adminCall('adminMenu', {image: menuImage()});
+  notice('公式LINEにリッチメニューを設定しました。', false, 'feedback');
+}));
+
+start().catch(error => notice(error.message || 'LINEから開き直してください。', true));
