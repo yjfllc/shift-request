@@ -7,7 +7,7 @@
   <title>自社便シフト管理</title>
   <link rel="stylesheet" href="./shift.css?v=driver-settings-1">
   <script defer src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
-  <script defer src="./shift.js?v=line-user-removal-1"></script>
+  <script defer src="./shift.js?v=driver-work-preference-1"></script>
 </head>
 <body>
   <header><div class="wrap">
@@ -33,6 +33,21 @@
           <legend>利用したい機能</legend>
           <label><input type="checkbox" id="request-apply"> シフト申請</label>
           <label><input type="checkbox" id="request-view"> シフト確認</label>
+        </fieldset>
+        <fieldset id="request-preferences" hidden disabled>
+          <legend>希望する勤務条件</legend>
+          <label>稼働区分
+            <select name="role" required>
+              <option value="">選択してください</option>
+              <option value="フル">フル稼働</option>
+              <option value="午前">午前稼働</option>
+              <option value="夜間">夜間稼働</option>
+              <option value="仕分け">倉庫番</option>
+            </select>
+          </label>
+          <label>希望の開始時刻 <input type="time" name="from" required></label>
+          <label>希望の終了時刻 <input type="time" name="to" required></label>
+          <p class="help">終了時刻が開始時刻より早い場合は翌日扱いです。</p>
         </fieldset>
         <button class="primary">利用を申請</button>
       </form>

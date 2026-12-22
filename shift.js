@@ -182,6 +182,15 @@ function drawDriverSettings(staff) {
   closeDriverConfirmation();
 }
 
+function workPreference(group) {
+  const role = group.querySelector('[name="role"]').value;
+  const from = group.querySelector('[name="from"]').value;
+  const to = group.querySelector('[name="to"]').value;
+  if (!role) throw Error('希望する稼働区分を選んでください。');
+  if (!from || !to || from === to) throw Error('希望の開始時刻と終了時刻を確認してください。');
+  return {role, from, to};
+}
+
 function userPermissionForm(user, staffList, userSelect, feedbackId) {
   const item = document.createElement('fieldset');
   const title = document.createElement('legend');
@@ -189,12 +198,22 @@ function userPermissionForm(user, staffList, userSelect, feedbackId) {
   const info = document.createElement('p');
   info.textContent = userStatusLabel[user.status];
   const staff = document.createElement('select');
+  const autoOption = '__new_driver__';
   staff.setAttribute('aria-label', user.requested + 'に割り当てるスタッフ');
   staff.append(new Option('登録済みスタッフを選択', ''));
+  staff.append(new Option('申請者を新規ドライバーとして登録', autoOption));
   for (const person of staffList) staff.append(new Option(person.name, person.key));
   const requestedKey = user.requested.normalize('NFKC').replace(/\s/gu, '');
   const match = staffList.find(person => person.key === requestedKey);
   staff.value = staffList.find(person => person.key === user.staff)?.key || match?.key || '';
+  const preferences = get('request-preferences').cloneNode(true);
+  preferences.removeAttribute('id');
+  for (const field of preferences.querySelectorAll('[name]')) {
+    field.value = user.preference?.[field.getAttribute('name')] || '';
+  }
+  if (!staff.value && user.status !== 'stopped' && user.preference?.role && user.preference.from && user.preference.to) {
+    staff.value = autoOption;
+  }
   const staffHelp = document.createElement('p');
   staffHelp.className = 'help';
   const permissions = ['apply', 'view'].map((key, index) => {
@@ -208,8 +227,11 @@ function userPermissionForm(user, staffList, userSelect, feedbackId) {
     return {label, input};
   });
   const showStaffHelp = () => {
+    const registering = staff.value === autoOption && permissions[0].input.checked;
+    preferences.hidden = !registering;
+    preferences.disabled = !registering;
     staffHelp.textContent = !staff.value && permissions[0].input.checked
-      ? 'シフト申請を許可するには、登録済みスタッフを選んでください。'
+      ? '登録済みスタッフを選ぶか、新規ドライバーとして登録してください。'
       : '';
   };
   staff.addEventListener('change', showStaffHelp);
@@ -226,9 +248,14 @@ function userPermissionForm(user, staffList, userSelect, feedbackId) {
     item.disabled = true;
     userSelect.disabled = true;
     try {
-      await adminCall('adminUser', {userId: user.id, status, staff: staff.value,
-        apply: permissions[0].input.checked, view: permissions[1].input.checked});
-      drawUsers(await adminCall('adminList'), user.id);
+      const apply = status === 'approved' && permissions[0].input.checked;
+      const autoStaff = apply && staff.value === autoOption;
+      const preference = autoStaff ? workPreference(preferences) : undefined;
+      await adminCall('adminUser', {userId: user.id, status, staff: staff.value === autoOption ? '' : staff.value,
+        apply, view: permissions[1].input.checked, ...(autoStaff && {autoStaff, preference})});
+      const data = await adminCall('adminList');
+      drawUsers(data, user.id);
+      if (autoStaff) drawDriverSettings(data.staff);
       notice(status === 'stopped' ? '利用を停止しました。' :
         user.status === 'approved' ? '権限を更新しました。' : '利用を承認しました。', false, feedbackId);
     } finally {
@@ -238,7 +265,7 @@ function userPermissionForm(user, staffList, userSelect, feedbackId) {
   }, feedbackId);
   save.addEventListener('click', () => update(save, 'approved'));
   stop.addEventListener('click', () => update(stop, 'stopped'));
-  item.append(title, info, staff, staffHelp, ...permissions.map(entry => entry.label), save);
+  item.append(title, info, staff, staffHelp, ...permissions.map(entry => entry.label), preferences, save);
   if (user.status === 'stopped') {
     const remove = document.createElement('button');
     remove.className = 'secondary danger';
@@ -351,6 +378,7 @@ async function start() {
   if (self.status === 'new') {
     get('request-apply').checked = page !== 'view';
     get('request-view').checked = page === 'view';
+    updateRequestPreferences();
     get('request').hidden = false;
     notice('初めて利用する場合は、管理者に利用申請を送信してください。');
     return;
@@ -369,6 +397,13 @@ async function start() {
   openApplication(self.application);
 }
 
+function updateRequestPreferences() {
+  const apply = get('request-apply').checked;
+  get('request-preferences').hidden = !apply;
+  get('request-preferences').disabled = !apply;
+}
+
+get('request-apply').addEventListener('change', updateRequestPreferences);
 for (const value of ['off', 'work']) get(value).addEventListener('click', () => {
   mode = value;
   drawCalendar();
@@ -379,7 +414,9 @@ get('request-form').addEventListener('submit', event => {
     const apply = get('request-apply').checked;
     const view = get('request-view').checked;
     if (!apply && !view) throw Error('利用したい機能を1つ以上選んでください。');
-    const result = await call('request', {name: get('requested-name').value, requestScope: apply && view ? 'both' : apply ? 'apply' : 'view'});
+    const preference = apply ? workPreference(get('request-preferences')) : undefined;
+    const result = await call('request', {name: get('requested-name').value,
+      requestScope: apply && view ? 'both' : apply ? 'apply' : 'view', preference});
     get('request').hidden = true;
     notice(result.status === 'pending' ? '管理者に利用申請を送りました。' : '利用状況を確認するため画面を開き直してください。');
   }, 'status');
