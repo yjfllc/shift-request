@@ -138,8 +138,12 @@ const userStatusLabel = {pending: '承認待ち', approved: '承認済み', stop
 function drawUsers(data, selectedId) {
   const list = get('users');
   list.replaceChildren();
+  const message = document.createElement('p');
+  message.id = 'user-feedback';
+  message.setAttribute('role', 'status');
   if (!data.users.length) {
     list.textContent = '利用申請はありません。';
+    list.append(message);
     return;
   }
 
@@ -154,9 +158,6 @@ function drawUsers(data, selectedId) {
     user => user.id, selected.id);
 
   const details = document.createElement('div');
-  const message = document.createElement('p');
-  message.id = 'user-feedback';
-  message.setAttribute('role', 'status');
   list.append(label, select, details, message);
   const showSelection = () => {
     notice('', false, message.id);
@@ -237,7 +238,51 @@ function userPermissionForm(user, staffList, userSelect, feedbackId) {
   }, feedbackId);
   save.addEventListener('click', () => update(save, 'approved'));
   stop.addEventListener('click', () => update(stop, 'stopped'));
-  item.append(title, info, staff, staffHelp, ...permissions.map(entry => entry.label), save, stop);
+  item.append(title, info, staff, staffHelp, ...permissions.map(entry => entry.label), save);
+  if (user.status === 'stopped') {
+    const remove = document.createElement('button');
+    remove.className = 'secondary danger';
+    remove.textContent = '利用者を削除';
+    const confirmation = document.createElement('div');
+    confirmation.hidden = true;
+    const prompt = document.createElement('p');
+    prompt.textContent = '「' + user.requested + '」のLINE利用登録を削除しますか？';
+    const confirm = document.createElement('button');
+    confirm.className = 'secondary danger';
+    confirm.textContent = '削除する';
+    const cancel = document.createElement('button');
+    cancel.className = 'secondary';
+    cancel.textContent = 'キャンセル';
+    remove.addEventListener('click', () => {
+      confirmation.hidden = false;
+      remove.hidden = true;
+      save.disabled = true;
+      cancel.focus();
+    });
+    cancel.addEventListener('click', () => {
+      confirmation.hidden = true;
+      remove.hidden = false;
+      save.disabled = false;
+      remove.focus();
+    });
+    confirm.addEventListener('click', () => busy(confirm, async () => {
+      item.disabled = true;
+      userSelect.disabled = true;
+      try {
+        const data = await adminCall('adminRemoveUser', {userId: user.id});
+        drawUsers(data);
+        notice('LINE利用者を削除しました。', false, feedbackId);
+        get('managed-user')?.focus();
+      } finally {
+        item.disabled = false;
+        userSelect.disabled = false;
+      }
+    }, feedbackId));
+    confirmation.append(prompt, confirm, cancel);
+    item.append(remove, confirmation);
+  } else {
+    item.append(stop);
+  }
   return item;
 }
 
