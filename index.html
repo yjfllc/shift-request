@@ -7,7 +7,7 @@
   <title>自社便シフト管理</title>
   <link rel="stylesheet" href="./shift.css?v=driver-settings-1">
   <script defer src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
-  <script defer src="./shift.js?v=driver-work-preference-1"></script>
+  <script defer src="./shift.js?v=warehouse-hours-1"></script>
 </head>
 <body>
   <header><div class="wrap">
@@ -45,9 +45,11 @@
               <option value="仕分け">倉庫番</option>
             </select>
           </label>
-          <label>希望の開始時刻 <input type="time" name="from" required></label>
-          <label>希望の終了時刻 <input type="time" name="to" required></label>
-          <p class="help">終了時刻が開始時刻より早い場合は翌日扱いです。</p>
+          <div data-work-hours hidden>
+            <label>希望の開始時刻 <input type="time" name="from" required disabled></label>
+            <label>希望の終了時刻 <input type="time" name="to" required disabled></label>
+            <p class="help">終了時刻が開始時刻より早い場合は翌日扱いです。</p>
+          </div>
         </fieldset>
         <button class="primary">利用を申請</button>
       </form>
