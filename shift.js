@@ -261,9 +261,9 @@ function userPermissionForm(user, staffList, userSelect, feedbackId) {
       const apply = status === 'approved' && permissions[0].input.checked;
       const autoStaff = apply && staff.value === autoOption;
       const preference = autoStaff ? workPreference(preferences) : undefined;
-      await adminCall('adminUser', {userId: user.id, status, staff: staff.value === autoOption ? '' : staff.value,
-        apply, view: permissions[1].input.checked, ...(autoStaff && {autoStaff, preference})});
-      const data = await adminCall('adminList');
+      const result = await adminCall('adminUser', {userId: user.id, status, staff: staff.value === autoOption ? '' : staff.value,
+        apply, view: permissions[1].input.checked, includeRoster: true, ...(autoStaff && {autoStaff, preference})});
+      const data = result.roster ?? await adminCall('adminList');
       drawUsers(data, user.id);
       if (autoStaff) drawDriverSettings(data.staff);
       notice(status === 'stopped' ? '利用を停止しました。' :
@@ -512,9 +512,10 @@ get('change').addEventListener('submit', event => {
     const body = {key: editable.key, staff: get('edit-staff').value,
       day: Number(get('edit-day').value), before: selectedCell(), value: get('edit-value').value};
     attemptedChange = requestId(attemptedChange, body);
-    await adminCall('adminChange', {...body, requestId: attemptedChange.id});
+    const result = await adminCall('adminChange', {...body, requestId: attemptedChange.id, includeSchedule: true});
     attemptedChange = undefined;
-    await openEditor(body.key);
+    if (result.schedule) drawEditor(result.schedule);
+    else await openEditor(body.key);
     get('edit-staff').value = body.staff;
     get('edit-day').value = String(body.day);
     get('edit-value').value = selectedCell();
