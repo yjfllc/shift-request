@@ -233,8 +233,8 @@ function selectedCell() {
   return editable?.rows.find(row => row.key === get('edit-staff').value)?.shifts[Number(get('edit-day').value) - 1] || '';
 }
 
-async function openEditor(key) {
-  editable = await adminCall('adminView', {key});
+function drawEditor(data) {
+  editable = data;
   get('change').hidden = !editable.key || !editable.rows.length;
   get('no-edit').hidden = !get('change').hidden;
   if (get('change').hidden) return;
@@ -242,6 +242,10 @@ async function openEditor(key) {
   options(get('edit-staff'), editable.rows, row => row.name, row => row.key);
   options(get('edit-day'), editable.days, day => day.date + '日', day => day.date);
   get('edit-value').value = selectedCell();
+}
+
+async function openEditor(key) {
+  drawEditor(await adminCall('adminView', {key}));
 }
 
 function menuImage() {
@@ -267,7 +271,8 @@ function menuImage() {
 
 async function start() {
   await liff.init({liffId: LIFF_ID});
-  const page = new URL(location.href).searchParams.get('page') || 'apply';
+  const route = new URL(location.href).searchParams.get('page');
+  const page = ['view', 'admin'].includes(route) ? route : 'apply';
   for (const link of document.querySelectorAll('nav a')) {
     if (link.getAttribute('href') === '?page=' + page) link.setAttribute('aria-current', 'page');
   }
@@ -275,10 +280,10 @@ async function start() {
     notice('シフト管理にはLINEログインが必要です。');
     get('login').hidden = false;
     get('login-button').onclick = () => liff.login({redirectUri: location.origin + location.pathname +
-      '?page=' + (['apply', 'view', 'admin'].includes(page) ? page : 'apply')});
+      '?page=' + page});
     return;
   }
-  const self = await call('me');
+  const self = await call('bootstrap', {page});
   get('admin-link').hidden = !self.admin;
   notice('');
   if (page === 'admin') {
@@ -297,13 +302,14 @@ async function start() {
     notice(self.status === 'pending' ? '管理者の承認待ちです。' : '利用が停止されています。');
     return;
   }
+  if (self.pageError) throw Error(self.pageError);
   if (page === 'view') {
     if (!self.view) throw Error('シフト確認の権限がありません。');
-    drawSchedule(await call('view'));
+    drawSchedule(self.schedule);
     return;
   }
   if (!self.apply) throw Error('シフト申請の権限がありません。');
-  openApplication(await call('load'));
+  openApplication(self.application);
 }
 
 for (const value of ['off', 'work']) get(value).addEventListener('click', () => {
@@ -340,11 +346,11 @@ get('admin-auth').addEventListener('submit', event => {
   event.preventDefault();
   busy(event.submitter, async () => {
     const password = get('password').value;
-    const data = await call('adminList', {password});
+    const data = await call('adminList', {password, includeSchedule: true});
     adminPassword = password;
     get('password').value = '';
     drawUsers(data);
-    await openEditor();
+    drawEditor(data.schedule);
     get('admin-auth').hidden = true;
     get('admin-panel').hidden = false;
   });
