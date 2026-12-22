@@ -168,6 +168,19 @@ function drawUsers(data, selectedId) {
   showSelection();
 }
 
+function closeDriverConfirmation() {
+  get('confirm-driver-removal').hidden = true;
+  const review = get('review-driver-removal');
+  review.hidden = false;
+  review.disabled = !get('driver-to-remove').value;
+}
+
+function drawDriverSettings(staff) {
+  options(get('driver-to-remove'), [{key: '', name: 'ドライバーを選択'}, ...staff],
+    person => person.name, person => person.key, '');
+  closeDriverConfirmation();
+}
+
 function userPermissionForm(user, staffList, userSelect, feedbackId) {
   const item = document.createElement('fieldset');
   const title = document.createElement('legend');
@@ -349,10 +362,48 @@ get('admin-auth').addEventListener('submit', event => {
     adminPassword = password;
     get('password').value = '';
     drawUsers(data);
+    drawDriverSettings(data.staff);
     drawEditor(data.schedule);
     get('admin-auth').hidden = true;
     get('admin-panel').hidden = false;
   });
+});
+get('driver-to-remove').addEventListener('change', () => {
+  closeDriverConfirmation();
+  notice('', false, 'driver-feedback');
+});
+get('review-driver-removal').addEventListener('click', () => {
+  const staff = get('driver-to-remove');
+  if (!staff.value) return;
+  const name = [...staff.options].find(option => option.value === staff.value).textContent;
+  get('driver-removal-prompt').textContent = name + 'さんを今後のシフト作成とシフト申請の対象から外します。';
+  get('review-driver-removal').hidden = true;
+  get('confirm-driver-removal').hidden = false;
+  get('cancel-driver-removal').focus();
+});
+get('cancel-driver-removal').addEventListener('click', () => {
+  closeDriverConfirmation();
+  get('review-driver-removal').focus();
+});
+get('driver-settings').addEventListener('submit', event => {
+  event.preventDefault();
+  const staff = get('driver-to-remove');
+  const cancel = get('cancel-driver-removal');
+  if (get('confirm-driver-removal').hidden || !staff.value || staff.disabled) return;
+  busy(get('delete-driver'), async () => {
+    staff.disabled = true;
+    cancel.disabled = true;
+    try {
+      const data = await adminCall('adminRemoveDriver', {staff: staff.value});
+      drawUsers(data, get('managed-user')?.value);
+      drawDriverSettings(data.staff);
+      notice('ドライバーの登録を削除しました。', false, 'driver-feedback');
+    } finally {
+      staff.disabled = false;
+      cancel.disabled = false;
+    }
+    staff.focus();
+  }, 'driver-feedback');
 });
 get('edit-month').addEventListener('change', async () => {
   try { await openEditor(get('edit-month').value); }
