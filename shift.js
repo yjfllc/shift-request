@@ -176,11 +176,11 @@ function userPermissionForm(user, staffList, userSelect, feedbackId) {
   info.textContent = userStatusLabel[user.status];
   const staff = document.createElement('select');
   staff.setAttribute('aria-label', user.requested + 'に割り当てるスタッフ');
-  staff.append(new Option('申請名で自動登録', ''));
+  staff.append(new Option('登録済みスタッフを選択', ''));
   for (const person of staffList) staff.append(new Option(person.name, person.key));
   const requestedKey = user.requested.normalize('NFKC').replace(/\s/gu, '');
   const match = staffList.find(person => person.key === requestedKey);
-  staff.value = user.staff || match?.key || '';
+  staff.value = staffList.find(person => person.key === user.staff)?.key || match?.key || '';
   const staffHelp = document.createElement('p');
   staffHelp.className = 'help';
   const permissions = ['apply', 'view'].map((key, index) => {
@@ -194,9 +194,8 @@ function userPermissionForm(user, staffList, userSelect, feedbackId) {
     return {label, input};
   });
   const showStaffHelp = () => {
-    const auto = !staff.value && permissions[0].input.checked;
-    staffHelp.textContent = auto && !match
-      ? '「' + user.requested + '」をスタッフに追加します。勤務条件は未設定で登録されます。'
+    staffHelp.textContent = !staff.value && permissions[0].input.checked
+      ? 'シフト申請を許可するには、登録済みスタッフを選んでください。'
       : '';
   };
   staff.addEventListener('change', showStaffHelp);
@@ -213,7 +212,7 @@ function userPermissionForm(user, staffList, userSelect, feedbackId) {
     item.disabled = true;
     userSelect.disabled = true;
     try {
-      await adminCall('adminUser', {userId: user.id, status, staff: staff.value, autoStaff: !staff.value,
+      await adminCall('adminUser', {userId: user.id, status, staff: staff.value,
         apply: permissions[0].input.checked, view: permissions[1].input.checked});
       drawUsers(await adminCall('adminList'), user.id);
       notice(status === 'stopped' ? '利用を停止しました。' :
