@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="robots" content="noindex">
   <title>自社便シフト管理</title>
-  <link rel="stylesheet" href="./shift.css">
+  <link rel="stylesheet" href="./shift.css?v=driver-settings-1">
   <script defer src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
-  <script defer src="./shift.js?v=registered-staff-1"></script>
+  <script defer src="./shift.js?v=driver-settings-1"></script>
 </head>
 <body>
   <header><div class="wrap">
@@ -72,6 +72,20 @@
       <div id="admin-panel" hidden>
         <h3>利用者と権限</h3>
         <div id="users"></div>
+        <details class="driver-settings">
+          <summary>登録ドライバーの設定</summary>
+          <form id="driver-settings">
+            <label for="driver-to-remove">削除するドライバー</label>
+            <select id="driver-to-remove" required></select>
+            <button id="review-driver-removal" type="button" class="secondary" disabled>登録から削除</button>
+            <div id="confirm-driver-removal" hidden>
+              <p id="driver-removal-prompt"></p>
+              <button id="delete-driver" type="submit" class="secondary danger">削除する</button>
+              <button id="cancel-driver-removal" type="button" class="secondary">キャンセル</button>
+            </div>
+          </form>
+          <p id="driver-feedback" role="status"></p>
+        </details>
         <h3>確定シフトの調整</h3>
         <form id="change" hidden>
           <label for="edit-month">対象月</label>
