@@ -133,63 +133,100 @@ function drawSchedule(data) {
   container.append(table);
 }
 
-function drawUsers(data) {
+const userStatusLabel = {pending: '承認待ち', approved: '承認済み', stopped: '停止中'};
+
+function drawUsers(data, selectedId) {
   const list = get('users');
   list.replaceChildren();
-  if (!data.users.length) list.textContent = '利用申請はありません。';
-  for (const user of data.users) {
-    const item = document.createElement('fieldset');
-    const title = document.createElement('legend');
-    title.textContent = user.requested + ' ／ ' + user.display;
-    const info = document.createElement('p');
-    info.textContent = {pending: '承認待ち', approved: '承認済み', stopped: '停止中'}[user.status];
-    const staff = document.createElement('select');
-    staff.setAttribute('aria-label', user.requested + 'に割り当てるスタッフ');
-    staff.add(new Option('申請名で自動登録（シフト申請を許可する場合）', ''));
-    for (const person of data.staff) staff.add(new Option(person.name, person.key));
-    const requestedKey = user.requested.normalize('NFKC').replace(/\s/gu, '');
-    const match = data.staff.find(person => person.key === requestedKey);
-    staff.value = user.staff || match?.key || '';
-    const staffHelp = document.createElement('p');
-    staffHelp.className = 'help';
-    const permissions = ['apply', 'view'].map((key, index) => {
-      const label = document.createElement('label');
-      const input = document.createElement('input');
-      input.type = 'checkbox';
-      input.checked = user.status === 'pending'
-        ? !user.requestScope || user.requestScope === 'both' || user.requestScope === key
-        : user[key];
-      label.append(input, index === 0 ? ' シフト申請を許可' : ' シフト確認を許可');
-      return {label, input};
-    });
-    const showStaffHelp = () => {
-      const auto = !staff.value && permissions[0].input.checked;
-      staffHelp.textContent = auto && !match
-        ? '「' + user.requested + '」をスタッフに追加します。勤務条件は未設定で登録されます。'
-        : '';
-    };
-    staff.addEventListener('change', showStaffHelp);
-    permissions[0].input.addEventListener('change', showStaffHelp);
-    showStaffHelp();
-    const save = document.createElement('button');
-    save.className = 'primary';
-    save.textContent = user.status === 'approved' ? '権限を更新' : '利用を承認';
-    const stop = document.createElement('button');
-    stop.className = 'secondary';
-    stop.textContent = '利用を停止';
-    stop.disabled = user.status === 'stopped';
-    const update = (button, status) => busy(button, async () => {
+  if (!data.users.length) {
+    list.textContent = '利用申請はありません。';
+    return;
+  }
+
+  const label = document.createElement('label');
+  const select = document.createElement('select');
+  select.id = 'managed-user';
+  label.htmlFor = select.id;
+  label.textContent = '利用者を選択';
+  const selected = data.users.find(user => user.id === selectedId)
+    || data.users.find(user => user.status === 'pending') || data.users[0];
+  options(select, data.users, user => user.requested + '（' + userStatusLabel[user.status] + '）',
+    user => user.id, selected.id);
+
+  const details = document.createElement('div');
+  const message = document.createElement('p');
+  message.id = 'user-feedback';
+  message.setAttribute('role', 'status');
+  list.append(label, select, details, message);
+  const showSelection = () => {
+    notice('', false, message.id);
+    const user = data.users.find(entry => entry.id === select.value);
+    if (!user) return;
+    details.replaceChildren(userPermissionForm(user, data.staff, select, message.id));
+  };
+  select.addEventListener('change', showSelection);
+  showSelection();
+}
+
+function userPermissionForm(user, staffList, userSelect, feedbackId) {
+  const item = document.createElement('fieldset');
+  const title = document.createElement('legend');
+  title.textContent = user.requested + ' ／ ' + user.display;
+  const info = document.createElement('p');
+  info.textContent = userStatusLabel[user.status];
+  const staff = document.createElement('select');
+  staff.setAttribute('aria-label', user.requested + 'に割り当てるスタッフ');
+  staff.append(new Option('申請名で自動登録', ''));
+  for (const person of staffList) staff.append(new Option(person.name, person.key));
+  const requestedKey = user.requested.normalize('NFKC').replace(/\s/gu, '');
+  const match = staffList.find(person => person.key === requestedKey);
+  staff.value = user.staff || match?.key || '';
+  const staffHelp = document.createElement('p');
+  staffHelp.className = 'help';
+  const permissions = ['apply', 'view'].map((key, index) => {
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.checked = user.status === 'pending'
+      ? !user.requestScope || user.requestScope === 'both' || user.requestScope === key
+      : user[key];
+    label.append(input, index === 0 ? ' シフト申請を許可' : ' シフト確認を許可');
+    return {label, input};
+  });
+  const showStaffHelp = () => {
+    const auto = !staff.value && permissions[0].input.checked;
+    staffHelp.textContent = auto && !match
+      ? '「' + user.requested + '」をスタッフに追加します。勤務条件は未設定で登録されます。'
+      : '';
+  };
+  staff.addEventListener('change', showStaffHelp);
+  permissions[0].input.addEventListener('change', showStaffHelp);
+  showStaffHelp();
+  const save = document.createElement('button');
+  save.className = 'primary';
+  save.textContent = user.status === 'approved' ? '権限を更新' : '利用を承認';
+  const stop = document.createElement('button');
+  stop.className = 'secondary';
+  stop.textContent = '利用を停止';
+  stop.disabled = user.status === 'stopped';
+  const update = (button, status) => busy(button, async () => {
+    item.disabled = true;
+    userSelect.disabled = true;
+    try {
       await adminCall('adminUser', {userId: user.id, status, staff: staff.value, autoStaff: !staff.value,
         apply: permissions[0].input.checked, view: permissions[1].input.checked});
-      drawUsers(await adminCall('adminList'));
+      drawUsers(await adminCall('adminList'), user.id);
       notice(status === 'stopped' ? '利用を停止しました。' :
-        user.status === 'approved' ? '権限を更新しました。' : '利用を承認しました。', false, 'feedback');
-    });
-    save.addEventListener('click', () => update(save, 'approved'));
-    stop.addEventListener('click', () => update(stop, 'stopped'));
-    item.append(title, info, staff, staffHelp, ...permissions.map(entry => entry.label), save, stop);
-    list.append(item);
-  }
+        user.status === 'approved' ? '権限を更新しました。' : '利用を承認しました。', false, feedbackId);
+    } finally {
+      item.disabled = false;
+      userSelect.disabled = false;
+    }
+  }, feedbackId);
+  save.addEventListener('click', () => update(save, 'approved'));
+  stop.addEventListener('click', () => update(stop, 'stopped'));
+  item.append(title, info, staff, staffHelp, ...permissions.map(entry => entry.label), save, stop);
+  return item;
 }
 
 function selectedCell() {
