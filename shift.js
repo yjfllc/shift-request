@@ -184,11 +184,19 @@ function drawDriverSettings(staff) {
 
 function workPreference(group) {
   const role = group.querySelector('[name="role"]').value;
+  if (!role) throw Error('希望する稼働区分を選んでください。');
+  if (role !== '仕分け') return {role};
   const from = group.querySelector('[name="from"]').value;
   const to = group.querySelector('[name="to"]').value;
-  if (!role) throw Error('希望する稼働区分を選んでください。');
   if (!from || !to || from === to) throw Error('希望の開始時刻と終了時刻を確認してください。');
   return {role, from, to};
+}
+
+function updateWarehouseHours(group) {
+  const warehouse = group.querySelector('[name="role"]').value === '仕分け';
+  group.querySelector('[data-work-hours]').hidden = !warehouse;
+  group.querySelector('[name="from"]').disabled = !warehouse;
+  group.querySelector('[name="to"]').disabled = !warehouse;
 }
 
 function userPermissionForm(user, staffList, userSelect, feedbackId) {
@@ -211,7 +219,9 @@ function userPermissionForm(user, staffList, userSelect, feedbackId) {
   for (const field of preferences.querySelectorAll('[name]')) {
     field.value = user.preference?.[field.getAttribute('name')] || '';
   }
-  if (!staff.value && user.status !== 'stopped' && user.preference?.role && user.preference.from && user.preference.to) {
+  preferences.querySelector('[name="role"]').addEventListener('change', () => updateWarehouseHours(preferences));
+  updateWarehouseHours(preferences);
+  if (!staff.value && user.status !== 'stopped' && user.preference?.role) {
     staff.value = autoOption;
   }
   const staffHelp = document.createElement('p');
@@ -404,6 +414,8 @@ function updateRequestPreferences() {
 }
 
 get('request-apply').addEventListener('change', updateRequestPreferences);
+const applicantPreferences = get('request-preferences');
+applicantPreferences.querySelector('[name="role"]').addEventListener('change', () => updateWarehouseHours(applicantPreferences));
 for (const value of ['off', 'work']) get(value).addEventListener('click', () => {
   mode = value;
   drawCalendar();
