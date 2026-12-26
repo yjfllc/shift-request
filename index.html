@@ -7,9 +7,9 @@
   <title>自社便シフト管理</title>
   <link rel="preconnect" href="https://static.line-scdn.net">
   <link rel="preconnect" href="https://script.google.com" crossorigin>
-  <link rel="stylesheet" href="./shift.css?v=weekly-edit-1">
+  <link rel="stylesheet" href="./shift.css?v=line-broadcast-1">
   <script defer src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
-  <script defer src="./shift.js?v=weekly-edit-1"></script>
+  <script defer src="./shift.js?v=line-broadcast-1"></script>
 </head>
 <body>
   <header><div class="wrap">
@@ -95,9 +95,28 @@
         <button class="primary">管理画面を開く</button>
       </form>
       <div id="admin-panel" hidden>
+        <details class="admin-settings">
+          <summary>LINE一斉配信</summary>
+          <form id="broadcast-form" hidden>
+            <p class="help">配信先は、自社便シフト管理の公式LINEを友だち追加している全員です。シフト管理の未登録者にも届きます。</p>
+            <label for="broadcast-message">メッセージ</label>
+            <textarea id="broadcast-message" maxlength="5000" placeholder="例　シフト表示に不具合があり、現在確認しています。修正が完了したらお知らせします。" required></textarea>
+            <button id="broadcast-review" class="primary" type="button">配信内容を確認</button>
+            <div id="broadcast-confirmation" hidden>
+              <h3>この内容を全員に送信しますか？</h3>
+              <p id="broadcast-preview"></p>
+              <div class="broadcast-actions">
+                <button id="broadcast-cancel" class="secondary" type="button">編集に戻る</button>
+                <button id="broadcast-send" class="primary" type="submit">全員に送信</button>
+              </div>
+            </div>
+          </form>
+          <p id="broadcast-unavailable" class="help">現在、この画面からの配信は利用できません。<a href="https://manager.line.biz/" target="_blank" rel="noopener noreferrer">LINE公式アカウントマネージャー</a>から配信できます。</p>
+          <p id="broadcast-feedback" role="status" aria-live="polite"></p>
+        </details>
         <h3>利用者と権限</h3>
         <div id="users"></div>
-        <details class="driver-settings">
+        <details class="admin-settings">
           <summary>登録ドライバーの設定</summary>
           <form id="driver-settings">
             <label for="driver-to-remove">削除するドライバー</label>
