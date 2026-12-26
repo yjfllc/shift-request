@@ -7,9 +7,9 @@
   <title>自社便シフト管理</title>
   <link rel="preconnect" href="https://static.line-scdn.net">
   <link rel="preconnect" href="https://script.google.com" crossorigin>
-  <link rel="stylesheet" href="./shift.css?v=weekly-view-1">
+  <link rel="stylesheet" href="./shift.css?v=weekly-edit-1">
   <script defer src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
-  <script defer src="./shift.js?v=weekly-view-1"></script>
+  <script defer src="./shift.js?v=weekly-edit-1"></script>
 </head>
 <body>
   <header><div class="wrap">
@@ -115,15 +115,31 @@
         <form id="change" hidden>
           <label for="edit-month">対象月</label>
           <select id="edit-month"></select>
-          <label for="edit-staff">スタッフ</label>
-          <select id="edit-staff"></select>
-          <label for="edit-day">日付</label>
-          <select id="edit-day"></select>
-          <label for="edit-value">勤務内容</label>
-          <input id="edit-value" maxlength="80" placeholder="例 8-18。空欄は休み">
-          <button class="primary">変更を反映</button>
+          <fieldset id="edit-fields">
+            <p class="help">表で修正したい勤務を選んでください。</p>
+            <div id="edit-week-controls" role="group" aria-label="編集する週">
+              <button id="edit-previous-week" class="secondary" type="button" aria-controls="edit-schedule">前の週</button>
+              <p id="edit-week-range" role="status" aria-live="polite" aria-atomic="true"></p>
+              <button id="edit-next-week" class="secondary" type="button" aria-controls="edit-schedule">次の週</button>
+            </div>
+            <div id="edit-schedule" class="table-scroll"></div>
+            <div class="edit-selection">
+              <div>
+                <label for="edit-staff">スタッフ</label>
+                <select id="edit-staff" required></select>
+              </div>
+              <div>
+                <label for="edit-day">日付</label>
+                <select id="edit-day" required></select>
+              </div>
+            </div>
+            <label for="edit-value">勤務内容</label>
+            <input id="edit-value" maxlength="80" placeholder="例 8-18。空欄は休み">
+            <button id="save-shift" class="primary" type="submit">変更を反映</button>
+          </fieldset>
         </form>
         <p id="no-edit" class="help">公開済みのシフトがありません。</p>
+        <p id="edit-feedback" role="status" aria-live="polite"></p>
         <h3>公式LINEのリッチメニュー</h3>
         <button id="menu-button" class="secondary" type="button">リッチメニューを設定</button>
       </div>
