@@ -16,6 +16,7 @@ let weekIndex = 0;
 const firstVisibleWeek = {'2027-01': 1};
 let attemptedApplication;
 let attemptedChange;
+let broadcastDraft;
 
 function notice(message, failed = false, target = 'status') {
   get(target).textContent = message;
@@ -598,9 +599,57 @@ get('admin-auth').addEventListener('submit', event => {
     drawUsers(data);
     drawDriverSettings(data.staff);
     drawEditor(data.schedule);
+    get('broadcast-form').hidden = data.broadcastAvailable !== true;
+    get('broadcast-unavailable').hidden = !get('broadcast-form').hidden;
     get('admin-auth').hidden = true;
     get('admin-panel').hidden = false;
   });
+});
+function showBroadcastConfirmation(show) {
+  get('broadcast-message').readOnly = show;
+  get('broadcast-review').hidden = show;
+  get('broadcast-confirmation').hidden = !show;
+  get('broadcast-preview').textContent = show ? broadcastDraft.message : '';
+}
+
+get('broadcast-review').addEventListener('click', () => {
+  const input = get('broadcast-message');
+  const message = input.value.trim();
+  if (!message) {
+    notice('メッセージを入力してください。', true, 'broadcast-feedback');
+    input.focus();
+    return;
+  }
+  if (broadcastDraft?.message !== message || Date.now() - broadcastDraft.createdAt >= 20 * 60000) {
+    broadcastDraft = {message, requestId: crypto.randomUUID(), createdAt: Date.now()};
+  }
+  notice('', false, 'broadcast-feedback');
+  showBroadcastConfirmation(true);
+  get('broadcast-cancel').focus();
+});
+get('broadcast-cancel').addEventListener('click', () => {
+  showBroadcastConfirmation(false);
+  get('broadcast-message').focus();
+});
+get('broadcast-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const send = get('broadcast-send');
+  if (!broadcastDraft || get('broadcast-confirmation').hidden || send.disabled) return;
+  busy(send, async () => {
+    const cancel = get('broadcast-cancel');
+    cancel.disabled = true;
+    notice('LINEに送信中…', false, 'broadcast-feedback');
+    try {
+      await adminCall('adminBroadcast', broadcastDraft);
+      broadcastDraft = undefined;
+      get('broadcast-message').value = '';
+      showBroadcastConfirmation(false);
+      notice('LINEが一斉配信を受け付けました。', false, 'broadcast-feedback');
+      get('broadcast-message').focus();
+    } finally {
+      cancel.disabled = false;
+    }
+  }, 'broadcast-feedback');
 });
 get('driver-to-remove').addEventListener('change', () => {
   closeDriverConfirmation();
