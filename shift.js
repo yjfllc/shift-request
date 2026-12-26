@@ -10,6 +10,9 @@ let application;
 let adminPassword = '';
 let editable;
 let editableWeeks = [];
+let bulkEditing = false;
+const bulkSelection = new Map();
+const bulkDraft = new Map();
 let publishedSchedule;
 let publishedWeeks = [];
 let weekIndex = 0;
@@ -434,12 +437,26 @@ function drawEditorWeek() {
   const selectedStaff = get('edit-staff').value;
   const selectedDay = Number(get('edit-day').value);
   drawWeekTable(editable, columns, 'edit-schedule', 'edit-week-range', (person, day, value) => {
+    const key = JSON.stringify([person.key, day.date]);
+    const draft = bulkDraft.get(key);
+    const shown = draft ? draft.value || '休' : value;
     const button = document.createElement('button');
     button.type = 'button';
-    button.textContent = value;
-    button.setAttribute('aria-label', person.name + ' ' + Number(editable.key.slice(-2)) + '月' + day.date + '日 ' + value);
-    button.setAttribute('aria-pressed', String(person.key === selectedStaff && day.date === selectedDay));
+    button.textContent = shown;
+    button.setAttribute('aria-label', person.name + ' ' + Number(editable.key.slice(-2)) + '月' + day.date + '日 ' + shown +
+      (draft ? ' 未保存' : ''));
+    button.toggleAttribute('data-draft', Boolean(draft));
+    button.setAttribute('aria-pressed', String(bulkEditing ? bulkSelection.has(key) :
+      person.key === selectedStaff && day.date === selectedDay));
     button.addEventListener('click', () => {
+      if (bulkEditing) {
+        if (!bulkSelection.delete(key)) {
+          bulkSelection.set(key, {staff: person.key, day: day.date, before: person.shifts[day.date - 1] || ''});
+        }
+        button.setAttribute('aria-pressed', String(bulkSelection.has(key)));
+        updateBulkControls();
+        return;
+      }
       get('edit-staff').value = person.key;
       get('edit-day').value = String(day.date);
       selectEditorCell();
@@ -447,6 +464,26 @@ function drawEditorWeek() {
     });
     return button;
   });
+}
+
+function updateBulkControls() {
+  get('bulk-count').textContent = bulkSelection.size + 'マス選択中 ／ 未保存 ' + bulkDraft.size + '件';
+  get('bulk-stage').disabled = !bulkSelection.size;
+  get('bulk-clear').disabled = !bulkDraft.size && !bulkSelection.size;
+  get('bulk-save').disabled = !bulkDraft.size || Boolean(bulkSelection.size);
+}
+
+function setBulkMode(active) {
+  bulkEditing = active;
+  get('bulk-mode').setAttribute('aria-pressed', String(active));
+  get('single-shift').hidden = active;
+  get('single-shift-value').hidden = active;
+  get('bulk-shifts').hidden = !active;
+  get('edit-help').textContent = active
+    ? '複数のマスを選び、同じ勤務内容を「変更を追加」で登録します。勤務内容ごとに繰り返し、最後にまとめて反映できます。'
+    : '表で修正したい勤務を選んでください。';
+  updateBulkControls();
+  drawEditorWeek();
 }
 
 function selectEditorCell() {
@@ -475,19 +512,6 @@ function drawEditor(data, selection = {}) {
 function lockEditor(locked) {
   get('edit-month').disabled = locked;
   get('edit-fields').disabled = locked;
-}
-
-async function menuImage() {
-  const response = await fetch(get('rich-menu-preview').src);
-  if (!response.ok) throw Error('リッチメニュー画像を読み込めませんでした。');
-  const image = await response.blob();
-  if (image.type !== 'image/png' || image.size > 825000) throw Error('リッチメニュー画像を確認してください。');
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result.split(',')[1]);
-    reader.onerror = () => reject(Error('リッチメニュー画像を読み込めませんでした。'));
-    reader.readAsDataURL(image);
-  });
 }
 
 async function start() {
@@ -628,6 +652,7 @@ get('admin-auth').addEventListener('submit', event => {
     drawUsers(data);
     drawDriverSettings(data.staff);
     drawEditor(data.schedule);
+    get('bulk-mode').hidden = data.bulkEditingAvailable !== true;
     get('broadcast-form').hidden = data.broadcastAvailable !== true;
     get('broadcast-unavailable').hidden = !get('broadcast-form').hidden;
     get('admin-auth').hidden = true;
@@ -720,6 +745,11 @@ get('driver-settings').addEventListener('submit', event => {
 });
 get('edit-month').addEventListener('change', async () => {
   const month = get('edit-month');
+  if (bulkDraft.size || bulkSelection.size) {
+    month.value = editable.key;
+    notice('月を変更する前に、まとめて反映するか選択・変更をクリアしてください。', true, 'edit-feedback');
+    return;
+  }
   lockEditor(true);
   notice('', false, 'edit-feedback');
   try { drawEditor(await adminCall('adminView', {key: month.value})); }
@@ -737,24 +767,66 @@ for (const [id, step] of [['edit-previous-week', -1], ['edit-next-week', 1]]) {
   });
 }
 for (const id of ['edit-staff', 'edit-day']) get(id).addEventListener('change', selectEditorCell);
+get('bulk-mode').addEventListener('click', () => {
+  notice('', false, 'edit-feedback');
+  if (bulkDraft.size || bulkSelection.size) {
+    notice('一括修正を閉じる前に、まとめて反映するか選択・変更をクリアしてください。', true, 'edit-feedback');
+    return;
+  }
+  setBulkMode(!bulkEditing);
+});
+get('bulk-stage').addEventListener('click', () => {
+  const value = get('bulk-value').value.trim();
+  const next = new Map(bulkDraft);
+  for (const [key, cell] of bulkSelection) {
+    if (cell.before === value) next.delete(key);
+    else next.set(key, {...cell, value});
+  }
+  if (next.size > 200) {
+    notice('一度に反映できるのは200件までです。', true, 'edit-feedback');
+    return;
+  }
+  bulkDraft.clear();
+  for (const [key, cell] of next) bulkDraft.set(key, cell);
+  bulkSelection.clear();
+  get('bulk-value').value = '';
+  notice('', false, 'edit-feedback');
+  updateBulkControls();
+  drawEditorWeek();
+});
+get('bulk-clear').addEventListener('click', () => {
+  bulkSelection.clear();
+  bulkDraft.clear();
+  get('bulk-value').value = '';
+  notice('', false, 'edit-feedback');
+  updateBulkControls();
+  drawEditorWeek();
+});
 get('change').addEventListener('submit', event => {
   event.preventDefault();
   if (get('edit-month').disabled) return;
-  busy(get('save-shift'), async () => {
-    const body = {key: editable.key, staff: get('edit-staff').value,
-      day: Number(get('edit-day').value), before: selectedCell(), value: get('edit-value').value};
+  if (bulkEditing && (!bulkDraft.size || bulkSelection.size)) return;
+  const selection = {staff: get('edit-staff').value, day: Number(get('edit-day').value)};
+  const count = bulkDraft.size;
+  const body = bulkEditing ? {key: editable.key, changes: [...bulkDraft.values()]} :
+    {key: editable.key, ...selection, before: selectedCell(), value: get('edit-value').value};
+  const target = bulkEditing ? 'bulk-save' : 'save-shift';
+  busy(get(target), async () => {
     attemptedChange = requestId(attemptedChange, body);
     lockEditor(true);
     try {
-      const result = await adminCall('adminChange', {...body, requestId: attemptedChange.id, includeSchedule: true});
-      drawEditor(result.schedule ?? await adminCall('adminView', {key: body.key}), body);
+      const action = bulkEditing ? 'adminBatchChange' : 'adminChange';
+      const result = await adminCall(action, {...body, requestId: attemptedChange.id, includeSchedule: true});
+      const schedule = result.schedule ?? await adminCall('adminView', {key: body.key});
+      bulkDraft.clear();
+      drawEditor(schedule, selection);
       attemptedChange = undefined;
-      notice('シフトを更新しました。', false, 'edit-feedback');
+      notice(bulkEditing ? (result.count ?? count) + '件のシフトをまとめて更新しました。' : 'シフトを更新しました。', false, 'edit-feedback');
     } finally { lockEditor(false); }
-  }, 'edit-feedback');
+  }, 'edit-feedback').then(updateBulkControls);
 });
 get('menu-button').addEventListener('click', event => busy(event.currentTarget, async () => {
-  await adminCall('adminMenu', {image: await menuImage()});
+  await adminCall('adminMenu');
   notice('公式LINEにリッチメニューを設定しました。', false, 'menu-feedback');
 }, 'menu-feedback'));
 
