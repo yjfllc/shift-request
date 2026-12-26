@@ -46,5 +46,51 @@ table { border-collapse: collapse; width: 100%; font-size: .86rem; }
 td, th { border: 1px solid #cfdde4; padding: 8px; white-space: nowrap; text-align: center; }
 th { background: #edf3f5; }
 thead { position: sticky; top: 0; }
+#viewer { padding-inline: clamp(8px, 3vw, 15px); }
+#week-controls {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 12px;
+}
+#week-controls button { min-height: 44px; padding-inline: 9px; font-size: .85rem; }
+#week-range { margin: 0; text-align: center; font-size: .85rem; font-weight: 700; line-height: 1.4; }
+.weekly-schedule {
+  min-width: 17rem;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: clamp(.72rem, 2.85vw, .9rem);
+}
+.weekly-schedule th, .weekly-schedule td {
+  padding: 8px 2px;
+  border-width: 0 1px 1px 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+.weekly-schedule thead th { border-top-width: 1px; }
+.weekly-schedule thead { z-index: 2; }
+.weekly-schedule thead span { display: block; font-variant-numeric: tabular-nums; }
+.weekly-schedule .saturday { color: #215a9d; }
+.weekly-schedule .sunday { color: #a34a21; }
+.weekly-schedule th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  width: clamp(64px, 20vw, 116px);
+  border-left-width: 1px;
+  padding-inline: 6px;
+  text-align: start;
+}
+.weekly-schedule .outside-month { background: #f1f4f5; color: #61717a; }
+.weekly-schedule .cargo-holiday { background: #fff2d4; color: #764b08; font-weight: 700; }
+.weekly-schedule .staff-shifts:nth-of-type(4n + 2) { --work-tint: #dff2f5; }
+.weekly-schedule .staff-shifts:nth-of-type(4n + 3) { --work-tint: #e4f5e9; }
+.weekly-schedule .staff-shifts:nth-of-type(4n + 4) { --work-tint: #e8edfa; }
+.weekly-schedule .staff-shifts:nth-of-type(4n + 5) { --work-tint: #faebf0; }
+.weekly-schedule .staff-shifts th, .weekly-schedule .shift-work { background: var(--work-tint, #e8f3ef); }
+.weekly-schedule .shift-off { background: #fff; color: #53646c; }
 :focus-visible { outline: 3px solid #bf6b27; outline-offset: 2px; }
 [hidden], p:empty { display: none !important; }
