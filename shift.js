@@ -227,6 +227,14 @@ const userStatusLabel = {pending: '承認待ち', approved: '承認済み', stop
 
 function drawUsers(data, selectedId) {
   const list = get('users');
+  const pendingCount = data.users.filter(user => user.status === 'pending').length;
+  const pendingBadge = get('pending-approvals');
+  pendingBadge.hidden = pendingCount === 0;
+  pendingBadge.textContent = pendingCount ? pendingCount + '件' : '';
+  const usersTab = get('tab-users');
+  if (pendingCount) usersTab.setAttribute('aria-label', '利用者と権限、承認待ち' + pendingCount + '件');
+  else usersTab.removeAttribute('aria-label');
+
   list.replaceChildren();
   const message = document.createElement('p');
   message.id = 'user-feedback';
@@ -589,9 +597,38 @@ for (const [id, step] of [['previous-week', -1], ['next-week', 1]]) {
     drawPublishedWeek();
   });
 }
+const adminTabs = [...get('admin-tabs').querySelectorAll('[role="tab"]')];
+
+function selectAdminTab(selected) {
+  for (const tab of adminTabs) {
+    const active = tab === selected;
+    tab.setAttribute('aria-selected', String(active));
+    tab.tabIndex = active ? 0 : -1;
+    get(tab.getAttribute('aria-controls')).hidden = !active;
+  }
+}
+
+for (const [index, tab] of adminTabs.entries()) {
+  tab.addEventListener('click', () => selectAdminTab(tab));
+  tab.addEventListener('keydown', event => {
+    const indices = {
+      ArrowLeft: (index + adminTabs.length - 1) % adminTabs.length,
+      ArrowRight: (index + 1) % adminTabs.length,
+      Home: 0,
+      End: adminTabs.length - 1,
+    };
+    if (!Object.hasOwn(indices, event.key)) return;
+    event.preventDefault();
+    const selected = adminTabs[indices[event.key]];
+    selectAdminTab(selected);
+    selected.focus();
+  });
+}
+
 get('admin-auth').addEventListener('submit', event => {
   event.preventDefault();
   busy(event.submitter, async () => {
+    notice('管理者権限を確認中…', false, 'admin-auth-feedback');
     const password = get('password').value;
     const data = await call('adminList', {password, includeSchedule: true});
     adminPassword = password;
@@ -603,7 +640,8 @@ get('admin-auth').addEventListener('submit', event => {
     get('broadcast-unavailable').hidden = !get('broadcast-form').hidden;
     get('admin-auth').hidden = true;
     get('admin-panel').hidden = false;
-  });
+    get('tab-shifts').focus();
+  }, 'admin-auth-feedback');
 });
 function showBroadcastConfirmation(show) {
   get('broadcast-message').readOnly = show;
@@ -725,7 +763,7 @@ get('change').addEventListener('submit', event => {
 });
 get('menu-button').addEventListener('click', event => busy(event.currentTarget, async () => {
   await adminCall('adminMenu', {image: menuImage()});
-  notice('公式LINEにリッチメニューを設定しました。', false, 'feedback');
-}));
+  notice('公式LINEにリッチメニューを設定しました。', false, 'menu-feedback');
+}, 'menu-feedback'));
 
 start().catch(error => notice(error.message || 'LINEから開き直してください。', true));
