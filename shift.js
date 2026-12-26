@@ -9,9 +9,11 @@ let mode = 'off';
 let application;
 let adminPassword = '';
 let editable;
+let editableWeeks = [];
 let publishedSchedule;
 let publishedWeeks = [];
 let weekIndex = 0;
+const firstVisibleWeek = {'2027-01': 1};
 let attemptedApplication;
 let attemptedChange;
 
@@ -108,6 +110,32 @@ function requestId(previous, body) {
   return previous?.content === content ? previous : {content, id: crypto.randomUUID()};
 }
 
+function scheduleWeeks(days) {
+  const leading = (days[0].weekday + 6) % 7;
+  return Array.from({length: Math.ceil((leading + days.length) / 7)}, (_, week) =>
+    Array.from({length: 7}, (_, offset) => week * 7 + offset - leading));
+}
+
+function initialWeek(data) {
+  const today = new Intl.DateTimeFormat('en-CA', {timeZone: 'Asia/Tokyo', year: 'numeric',
+    month: '2-digit', day: '2-digit'}).formatToParts(new Date());
+  const part = type => today.find(item => item.type === type).value;
+  if (data.key !== part('year') + '-' + part('month')) return 0;
+  const leading = (data.days[0].weekday + 6) % 7;
+  return Math.floor((leading + Number(part('day')) - 1) / 7);
+}
+
+function showWeek(data, weeks, index, first, prefix = '') {
+  const columns = weeks[index];
+  const month = Number(data.key.split('-')[1]);
+  const days = columns.map(column => data.days[column]).filter(Boolean);
+  get(prefix + 'week-range').textContent = month + '/' + days[0].date + '〜' +
+    month + '/' + days.at(-1).date + '（第' + (index + 1) + '週）';
+  get(prefix + 'previous-week').disabled = index === first;
+  get(prefix + 'next-week').disabled = index === weeks.length - 1;
+  return columns;
+}
+
 function drawSchedule(data) {
   publishedSchedule = data;
   get('viewer').hidden = false;
@@ -120,32 +148,23 @@ function drawSchedule(data) {
     return;
   }
 
-  const leading = (data.days[0].weekday + 6) % 7;
-  publishedWeeks = Array.from({length: Math.ceil((leading + data.days.length) / 7)}, (_, week) =>
-    Array.from({length: 7}, (_, offset) => week * 7 + offset - leading));
-  const today = new Intl.DateTimeFormat('en', {timeZone: 'Asia/Tokyo', year: 'numeric',
-    month: '2-digit', day: '2-digit'}).formatToParts(new Date());
-  const part = type => today.find(item => item.type === type).value;
-  weekIndex = data.key === part('year') + '-' + part('month')
-    ? Math.floor((leading + Number(part('day')) - 1) / 7) : 0;
-  weekIndex = Math.min(weekIndex, publishedWeeks.length - 1);
+  publishedWeeks = scheduleWeeks(data.days);
+  weekIndex = Math.min(Math.max(firstVisibleWeek[data.key] ?? 0, initialWeek(data)), publishedWeeks.length - 1);
   get('week-controls').hidden = false;
   drawPublishedWeek();
 }
 
 function drawPublishedWeek() {
-  const {key, days, rows, holidays} = publishedSchedule;
-  const columns = publishedWeeks[weekIndex];
-  const month = Number(key.split('-')[1]);
-  const visibleDays = columns.map(index => days[index]).filter(Boolean);
-  const range = month + '/' + visibleDays[0].date + '〜' + month + '/' + visibleDays.at(-1).date;
-  get('week-range').textContent = range + '（第' + (weekIndex + 1) + '週）';
-  get('previous-week').disabled = weekIndex === 0;
-  get('next-week').disabled = weekIndex === publishedWeeks.length - 1;
+  const columns = showWeek(publishedSchedule, publishedWeeks, weekIndex, firstVisibleWeek[publishedSchedule.key] ?? 0);
+  drawWeekTable(publishedSchedule, columns, 'schedule', 'week-range');
+}
 
+function drawWeekTable(data, columns, target, rangeId, shiftButton) {
+  const {key, days, rows, holidays} = data;
+  const month = Number(key.split('-')[1]);
   const table = document.createElement('table');
   table.className = 'weekly-schedule';
-  table.setAttribute('aria-labelledby', 'week-range');
+  table.setAttribute('aria-labelledby', rangeId);
   const head = table.createTHead().insertRow();
   const body = table.createTBody();
   function heading(row, label, scope) {
@@ -188,11 +207,16 @@ function drawPublishedWeek() {
         continue;
       }
       const value = person.shifts[index] || '休';
-      cell.textContent = value;
       cell.className = ['休', '×', '希望休'].includes(value) ? 'shift-off' : 'shift-work';
+      if (shiftButton) {
+        cell.classList.add('editable-shift');
+        cell.append(shiftButton(person, days[index], value));
+      } else {
+        cell.textContent = value;
+      }
     }
   }
-  const container = get('schedule');
+  const container = get(target);
   container.replaceChildren(table);
   container.scrollTop = 0;
   container.scrollLeft = 0;
@@ -392,19 +416,56 @@ function selectedCell() {
   return editable?.rows.find(row => row.key === get('edit-staff').value)?.shifts[Number(get('edit-day').value) - 1] || '';
 }
 
-function drawEditor(data) {
-  editable = data;
-  get('change').hidden = !editable.key || !editable.rows.length;
-  get('no-edit').hidden = !get('change').hidden;
-  if (get('change').hidden) return;
-  options(get('edit-month'), editable.months, String, String, editable.key);
-  options(get('edit-staff'), editable.rows, row => row.name, row => row.key);
-  options(get('edit-day'), editable.days, day => day.date + '日', day => day.date);
-  get('edit-value').value = selectedCell();
+function editorWeek() {
+  return editableWeeks.findIndex(columns => columns.includes(Number(get('edit-day').value) - 1));
 }
 
-async function openEditor(key) {
-  drawEditor(await adminCall('adminView', {key}));
+function drawEditorWeek() {
+  const columns = showWeek(editable, editableWeeks, editorWeek(), 0, 'edit-');
+  const selectedStaff = get('edit-staff').value;
+  const selectedDay = Number(get('edit-day').value);
+  drawWeekTable(editable, columns, 'edit-schedule', 'edit-week-range', (person, day, value) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = value;
+    button.setAttribute('aria-label', person.name + ' ' + Number(editable.key.slice(-2)) + '月' + day.date + '日 ' + value);
+    button.setAttribute('aria-pressed', String(person.key === selectedStaff && day.date === selectedDay));
+    button.addEventListener('click', () => {
+      get('edit-staff').value = person.key;
+      get('edit-day').value = String(day.date);
+      selectEditorCell();
+      get('edit-value').focus();
+    });
+    return button;
+  });
+}
+
+function selectEditorCell() {
+  get('edit-value').value = selectedCell();
+  notice('', false, 'edit-feedback');
+  drawEditorWeek();
+}
+
+function drawEditor(data, selection = {}) {
+  editable = data;
+  get('change').hidden = !editable?.key || !editable.rows?.length || !editable.days?.length;
+  get('no-edit').hidden = !get('change').hidden;
+  if (get('change').hidden) return;
+  editableWeeks = scheduleWeeks(editable.days);
+  const first = Math.max(firstVisibleWeek[editable.key] ?? 0, initialWeek(editable));
+  const firstDay = editableWeeks[Math.min(first, editableWeeks.length - 1)].find(column => editable.days[column]);
+  options(get('edit-month'), editable.months, String, String, editable.key);
+  options(get('edit-staff'), editable.rows, row => row.name, row => row.key,
+    editable.rows.some(row => row.key === selection.staff) ? selection.staff : editable.rows[0].key);
+  options(get('edit-day'), editable.days, day => day.date + '日（' + weekdays[day.weekday] + '）',
+    day => day.date, String(selection.day ?? editable.days[firstDay].date));
+  get('edit-value').value = selectedCell();
+  drawEditorWeek();
+}
+
+function lockEditor(locked) {
+  get('edit-month').disabled = locked;
+  get('edit-fields').disabled = locked;
 }
 
 function menuImage() {
@@ -522,7 +583,7 @@ get('view-month').addEventListener('change', async () => {
 for (const [id, step] of [['previous-week', -1], ['next-week', 1]]) {
   get(id).addEventListener('click', () => {
     const next = weekIndex + step;
-    if (next < 0 || next >= publishedWeeks.length) return;
+    if (next < (firstVisibleWeek[publishedSchedule?.key] ?? 0) || next >= publishedWeeks.length) return;
     weekIndex = next;
     drawPublishedWeek();
   });
@@ -579,27 +640,39 @@ get('driver-settings').addEventListener('submit', event => {
   }, 'driver-feedback');
 });
 get('edit-month').addEventListener('change', async () => {
-  try { await openEditor(get('edit-month').value); }
-  catch (error) { notice(error.message, true, 'feedback'); }
+  const month = get('edit-month');
+  lockEditor(true);
+  notice('', false, 'edit-feedback');
+  try { drawEditor(await adminCall('adminView', {key: month.value})); }
+  catch (error) {
+    month.value = editable.key;
+    notice(error.message, true, 'edit-feedback');
+  } finally { lockEditor(false); }
 });
-for (const id of ['edit-staff', 'edit-day']) get(id).addEventListener('change', () => {
-  get('edit-value').value = selectedCell();
-});
+for (const [id, step] of [['edit-previous-week', -1], ['edit-next-week', 1]]) {
+  get(id).addEventListener('click', () => {
+    const first = editableWeeks[editorWeek() + step]?.find(column => editable.days[column]);
+    if (first === undefined) return;
+    get('edit-day').value = String(editable.days[first].date);
+    selectEditorCell();
+  });
+}
+for (const id of ['edit-staff', 'edit-day']) get(id).addEventListener('change', selectEditorCell);
 get('change').addEventListener('submit', event => {
   event.preventDefault();
-  busy(event.submitter, async () => {
+  if (get('edit-month').disabled) return;
+  busy(get('save-shift'), async () => {
     const body = {key: editable.key, staff: get('edit-staff').value,
       day: Number(get('edit-day').value), before: selectedCell(), value: get('edit-value').value};
     attemptedChange = requestId(attemptedChange, body);
-    const result = await adminCall('adminChange', {...body, requestId: attemptedChange.id, includeSchedule: true});
-    attemptedChange = undefined;
-    if (result.schedule) drawEditor(result.schedule);
-    else await openEditor(body.key);
-    get('edit-staff').value = body.staff;
-    get('edit-day').value = String(body.day);
-    get('edit-value').value = selectedCell();
-    notice('シフトを更新しました。', false, 'feedback');
-  });
+    lockEditor(true);
+    try {
+      const result = await adminCall('adminChange', {...body, requestId: attemptedChange.id, includeSchedule: true});
+      drawEditor(result.schedule ?? await adminCall('adminView', {key: body.key}), body);
+      attemptedChange = undefined;
+      notice('シフトを更新しました。', false, 'edit-feedback');
+    } finally { lockEditor(false); }
+  }, 'edit-feedback');
 });
 get('menu-button').addEventListener('click', event => busy(event.currentTarget, async () => {
   await adminCall('adminMenu', {image: menuImage()});
