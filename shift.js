@@ -9,6 +9,9 @@ let mode = 'off';
 let application;
 let adminPassword = '';
 let editable;
+let publishedSchedule;
+let publishedWeeks = [];
+let weekIndex = 0;
 let attemptedApplication;
 let attemptedChange;
 
@@ -106,31 +109,93 @@ function requestId(previous, body) {
 }
 
 function drawSchedule(data) {
+  publishedSchedule = data;
   get('viewer').hidden = false;
-  const container = get('schedule');
-  container.replaceChildren();
   options(get('view-month'), data.months, String, String, data.key);
-  if (!data.key) {
-    container.textContent = '公開済みのシフトがありません。';
+  if (!data.key || !data.days?.length) {
+    publishedWeeks = [];
+    get('week-controls').hidden = true;
+    get('week-range').textContent = '';
+    get('schedule').textContent = '公開済みのシフトがありません。';
     return;
   }
+
+  const leading = (data.days[0].weekday + 6) % 7;
+  publishedWeeks = Array.from({length: Math.ceil((leading + data.days.length) / 7)}, (_, week) =>
+    Array.from({length: 7}, (_, offset) => week * 7 + offset - leading));
+  const today = new Intl.DateTimeFormat('en', {timeZone: 'Asia/Tokyo', year: 'numeric',
+    month: '2-digit', day: '2-digit'}).formatToParts(new Date());
+  const part = type => today.find(item => item.type === type).value;
+  weekIndex = data.key === part('year') + '-' + part('month')
+    ? Math.floor((leading + Number(part('day')) - 1) / 7) : 0;
+  weekIndex = Math.min(weekIndex, publishedWeeks.length - 1);
+  get('week-controls').hidden = false;
+  drawPublishedWeek();
+}
+
+function drawPublishedWeek() {
+  const {key, days, rows, holidays} = publishedSchedule;
+  const columns = publishedWeeks[weekIndex];
+  const month = Number(key.split('-')[1]);
+  const visibleDays = columns.map(index => days[index]).filter(Boolean);
+  const range = month + '/' + visibleDays[0].date + '〜' + month + '/' + visibleDays.at(-1).date;
+  get('week-range').textContent = range + '（第' + (weekIndex + 1) + '週）';
+  get('previous-week').disabled = weekIndex === 0;
+  get('next-week').disabled = weekIndex === publishedWeeks.length - 1;
+
   const table = document.createElement('table');
+  table.className = 'weekly-schedule';
+  table.setAttribute('aria-labelledby', 'week-range');
   const head = table.createTHead().insertRow();
   const body = table.createTBody();
-  for (const label of ['日付', 'F休', ...data.rows.map(row => row.name)]) {
+  function heading(row, label, scope) {
     const cell = document.createElement('th');
-    cell.scope = 'col';
+    cell.setAttribute('scope', scope);
     cell.textContent = label;
-    head.append(cell);
+    row.append(cell);
+    return cell;
   }
-  for (const [index, day] of data.days.entries()) {
+
+  heading(head, 'スタッフ', 'col');
+  columns.forEach((index, dayIndex) => {
+    const day = days[index];
+    const cell = heading(head, weekdays[(dayIndex + 1) % 7], 'col');
+    if (dayIndex === 5) cell.className = 'saturday';
+    if (dayIndex === 6) cell.className = 'sunday';
+    if (day) {
+      const date = document.createElement('span');
+      date.textContent = month + '/' + day.date;
+      cell.prepend(date);
+    } else cell.classList.add('outside-month');
+  });
+
+  const cargo = body.insertRow();
+  heading(cargo, '荷物', 'row');
+  for (const index of columns) {
+    const cell = cargo.insertCell();
+    cell.textContent = holidays[index] || '';
+    if (!days[index]) cell.className = 'outside-month';
+    else if (cell.textContent) cell.className = 'cargo-holiday';
+  }
+  for (const person of rows) {
     const row = body.insertRow();
-    for (const value of [day.date + '日 (' + weekdays[day.weekday] + ')',
-      data.holidays[index], ...data.rows.map(person => person.shifts[index] || '休')]) {
-      row.insertCell().textContent = value;
+    row.className = 'staff-shifts';
+    heading(row, person.name, 'row');
+    for (const index of columns) {
+      const cell = row.insertCell();
+      if (!days[index]) {
+        cell.className = 'outside-month';
+        continue;
+      }
+      const value = person.shifts[index] || '休';
+      cell.textContent = value;
+      cell.className = ['休', '×', '希望休'].includes(value) ? 'shift-off' : 'shift-work';
     }
   }
-  container.append(table);
+  const container = get('schedule');
+  container.replaceChildren(table);
+  container.scrollTop = 0;
+  container.scrollLeft = 0;
 }
 
 const userStatusLabel = {pending: '承認待ち', approved: '承認済み', stopped: '停止中'};
@@ -445,9 +510,23 @@ get('application').addEventListener('submit', event => {
   });
 });
 get('view-month').addEventListener('change', async () => {
-  try { drawSchedule(await call('view', {key: get('view-month').value})); }
-  catch (error) { notice(error.message, true, 'feedback'); }
+  const month = get('view-month');
+  month.disabled = true;
+  notice('', false, 'feedback');
+  try { drawSchedule(await call('view', {key: month.value})); }
+  catch (error) {
+    month.value = publishedSchedule?.key || '';
+    notice(error.message, true, 'feedback');
+  } finally { month.disabled = false; }
 });
+for (const [id, step] of [['previous-week', -1], ['next-week', 1]]) {
+  get(id).addEventListener('click', () => {
+    const next = weekIndex + step;
+    if (next < 0 || next >= publishedWeeks.length) return;
+    weekIndex = next;
+    drawPublishedWeek();
+  });
+}
 get('admin-auth').addEventListener('submit', event => {
   event.preventDefault();
   busy(event.submitter, async () => {
