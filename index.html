@@ -7,9 +7,9 @@
   <title>自社便シフト管理</title>
   <link rel="preconnect" href="https://static.line-scdn.net">
   <link rel="preconnect" href="https://script.google.com" crossorigin>
-  <link rel="stylesheet" href="./shift.css?v=driver-settings-1">
+  <link rel="stylesheet" href="./shift.css?v=weekly-view-1">
   <script defer src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
-  <script defer src="./shift.js?v=sync-efficiency-1"></script>
+  <script defer src="./shift.js?v=weekly-view-1"></script>
 </head>
 <body>
   <header><div class="wrap">
@@ -80,6 +80,11 @@
       <h2>確定シフト</h2>
       <label for="view-month">対象月</label>
       <select id="view-month"></select>
+      <div id="week-controls" role="group" aria-label="表示する週" hidden>
+        <button id="previous-week" class="secondary" type="button" aria-controls="schedule">前の週</button>
+        <p id="week-range" role="status" aria-live="polite" aria-atomic="true"></p>
+        <button id="next-week" class="secondary" type="button" aria-controls="schedule">次の週</button>
+      </div>
       <div id="schedule" class="table-scroll"></div>
     </section>
     <section id="admin" hidden>
