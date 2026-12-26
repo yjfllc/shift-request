@@ -477,25 +477,17 @@ function lockEditor(locked) {
   get('edit-fields').disabled = locked;
 }
 
-function menuImage() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 2500;
-  canvas.height = 1686;
-  const context = canvas.getContext('2d');
-  context.textAlign = 'center';
-  context.textBaseline = 'middle';
-  for (const [x, y, width, color, label] of [
-    [0, 0, 1250, '#116452', 'シフト申請'],
-    [1250, 0, 1250, '#19354a', 'シフト確認'],
-    [0, 843, 2500, '#102535', '管理者ページ'],
-  ]) {
-    context.fillStyle = color;
-    context.fillRect(x, y, width, 843);
-    context.fillStyle = '#fff';
-    context.font = 'bold 142px system-ui, "Hiragino Sans", Meiryo, sans-serif';
-    context.fillText(label, x + width / 2, y + 421);
-  }
-  return canvas.toDataURL('image/png').split(',')[1];
+async function menuImage() {
+  const response = await fetch(get('rich-menu-preview').src);
+  if (!response.ok) throw Error('リッチメニュー画像を読み込めませんでした。');
+  const image = await response.blob();
+  if (image.type !== 'image/png' || image.size > 825000) throw Error('リッチメニュー画像を確認してください。');
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.split(',')[1]);
+    reader.onerror = () => reject(Error('リッチメニュー画像を読み込めませんでした。'));
+    reader.readAsDataURL(image);
+  });
 }
 
 async function start() {
@@ -762,7 +754,7 @@ get('change').addEventListener('submit', event => {
   }, 'edit-feedback');
 });
 get('menu-button').addEventListener('click', event => busy(event.currentTarget, async () => {
-  await adminCall('adminMenu', {image: menuImage()});
+  await adminCall('adminMenu', {image: await menuImage()});
   notice('公式LINEにリッチメニューを設定しました。', false, 'menu-feedback');
 }, 'menu-feedback'));
 
