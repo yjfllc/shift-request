@@ -47,15 +47,15 @@ td, th { border: 1px solid #cfdde4; padding: 8px; white-space: nowrap; text-alig
 th { background: #edf3f5; }
 thead { position: sticky; top: 0; }
 #viewer { padding-inline: clamp(8px, 3vw, 15px); }
-#week-controls {
+#week-controls, #edit-week-controls {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 6px;
   margin: 0 0 12px;
 }
-#week-controls button { min-height: 44px; padding-inline: 9px; font-size: .85rem; }
-#week-range { margin: 0; text-align: center; font-size: .85rem; font-weight: 700; line-height: 1.4; }
+#week-controls button, #edit-week-controls button { min-height: 44px; padding-inline: 9px; font-size: .85rem; }
+#week-range, #edit-week-range { margin: 0; text-align: center; font-size: .85rem; font-weight: 700; line-height: 1.4; }
 .weekly-schedule {
   min-width: 17rem;
   table-layout: fixed;
@@ -92,5 +92,15 @@ thead { position: sticky; top: 0; }
 .weekly-schedule .staff-shifts:nth-of-type(4n + 5) { --work-tint: #faebf0; }
 .weekly-schedule .staff-shifts th, .weekly-schedule .shift-work { background: var(--work-tint, #e8f3ef); }
 .weekly-schedule .shift-off { background: #fff; color: #53646c; }
+#edit-fields { padding: 0; border: 0; border-radius: 0; }
+#edit-fields > .help { margin: 0 0 8px; }
+.edit-selection { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin-top: 14px; }
+.weekly-schedule .editable-shift { padding: 0; }
+.editable-shift button {
+  display: block; width: 100%; min-height: 44px; padding: 4px 2px;
+  border: 0; background: transparent; color: inherit; overflow-wrap: anywhere;
+}
+.editable-shift button[aria-pressed="true"] { background: #116452; color: #fff; }
+.editable-shift button:focus-visible { outline-offset: -3px; }
 :focus-visible { outline: 3px solid #bf6b27; outline-offset: 2px; }
 [hidden], p:empty { display: none !important; }
