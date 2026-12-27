@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://script.google.com" crossorigin>
   <link rel="stylesheet" href="./shift.css?v=access-1">
   <script defer src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
-  <script defer src="./shift.js?v=access-1"></script>
+  <script defer src="./shift.js?v=restore-request-1"></script>
 </head>
 <body>
   <header><div class="wrap">
@@ -63,6 +63,7 @@
       <section>
         <h2 id="person"></h2>
         <p id="period"></p>
+        <p id="application-submission" class="help" hidden>前回の申請内容を表示しています。変更した場合は再送信してください。</p>
         <div class="modes" role="group" aria-label="入力する希望">
           <button type="button" id="off" aria-pressed="true">休み希望</button>
           <button type="button" id="work" aria-pressed="false">追加出勤</button>
@@ -76,7 +77,7 @@
         <textarea id="other" maxlength="1500" placeholder="8日 15時まで&#10;15日 午後から"></textarea>
         <p class="help">日付を先頭に1日1行。ここに書いた希望を優先します。</p>
       </section>
-      <button class="primary">希望を送信</button>
+      <button class="primary" id="application-send">希望を送信</button>
     </form>
     <section id="viewer" hidden>
       <h2>確定シフト</h2>

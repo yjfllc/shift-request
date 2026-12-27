@@ -73,6 +73,13 @@ function drawCalendar() {
 
 function openApplication(data) {
   application = data;
+  for (const kind of ['off', 'work']) {
+    selectedDates[kind].clear();
+    for (const label of data.submission?.[kind] ?? []) selectedDates[kind].add(label);
+  }
+  get('other').value = data.submission?.other ?? '';
+  get('application-submission').hidden = !data.submission;
+  get('application-send').textContent = data.submission ? '希望を再送信' : '希望を送信';
   get('person').textContent = data.name + 'さんの希望日カレンダー';
   get('period').textContent = data.key + '分 ／ 締切 ' + data.deadline + '（日本時間）';
   const calendar = get('calendar');
@@ -598,7 +605,8 @@ get('application').addEventListener('submit', event => {
     attemptedApplication = requestId(attemptedApplication, body);
     await call('submit', {...body, requestId: attemptedApplication.id});
     attemptedApplication = undefined;
-    notice('希望を送信しました。修正する場合は希望をすべて入力して再送信してください。', false, 'feedback');
+    get('application-send').textContent = '希望を再送信';
+    notice('希望を送信しました。開き直すと送信済みの内容が表示されます。', false, 'feedback');
   });
 });
 get('view-month').addEventListener('change', async () => {
