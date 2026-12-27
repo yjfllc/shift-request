@@ -7,9 +7,9 @@
   <title>自社便シフト管理</title>
   <link rel="preconnect" href="https://static.line-scdn.net">
   <link rel="preconnect" href="https://script.google.com" crossorigin>
-  <link rel="stylesheet" href="./shift.css?v=bulk-shifts-1">
+  <link rel="stylesheet" href="./shift.css?v=access-1">
   <script defer src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
-  <script defer src="./shift.js?v=shift-notice-1"></script>
+  <script defer src="./shift.js?v=access-1"></script>
 </head>
 <body>
   <header><div class="wrap">
@@ -17,9 +17,9 @@
     <h1>シフト管理</h1>
   </div></header>
   <main class="wrap">
-    <nav aria-label="シフト管理メニュー">
-      <a href="?page=apply">シフト申請</a>
-      <a href="?page=view">シフト確認</a>
+    <nav aria-label="シフト管理メニュー" id="navigation" hidden>
+      <a href="?page=apply" id="apply-link" hidden>シフト申請</a>
+      <a href="?page=view" id="view-link" hidden>シフト確認</a>
       <a href="?page=admin" id="admin-link" hidden>管理者ページ</a>
     </nav>
     <p id="status" role="status" aria-live="polite">LINE認証を確認中…</p>
@@ -27,25 +27,21 @@
       <button class="primary" id="login-button">LINEでログイン</button>
     </section>
     <section id="request" hidden>
-      <h2>利用申請</h2>
-      <form id="request-form">
-        <label for="requested-name">勤務先での氏名</label>
-        <input id="requested-name" maxlength="60" required>
-        <fieldset>
-          <legend>利用したい機能</legend>
-          <label><input type="checkbox" id="request-apply"> シフト申請</label>
-          <label><input type="checkbox" id="request-view"> シフト確認</label>
-        </fieldset>
-        <fieldset id="request-preferences" hidden disabled>
+      <button class="primary" type="button" id="request-open" aria-controls="request-form">利用申請</button>
+      <form id="request-form" hidden>
+        <h2>利用申請</h2>
+        <label for="requested-name">氏名（フルネーム）</label>
+        <input id="requested-name" maxlength="60" autocomplete="name" required>
+        <fieldset id="request-preferences">
           <legend>希望する勤務条件</legend>
           <label>稼働区分
             <select name="role" required>
               <option value="">選択してください</option>
-              <option value="フル">フル稼働</option>
-              <option value="午前">午前稼働</option>
-              <option value="夕方">夕方稼働</option>
-              <option value="夜間">夜間稼働</option>
-              <option value="仕分け">倉庫番</option>
+              <option value="午前">AM</option>
+              <option value="フル">フル</option>
+              <option value="夕方">夕方</option>
+              <option value="夜間">夜間</option>
+              <option value="仕分け">仕分け</option>
             </select>
           </label>
           <div data-work-hours hidden>
@@ -54,7 +50,13 @@
             <p class="help">終了時刻が開始時刻より早い場合は翌日扱いです。</p>
           </div>
         </fieldset>
-        <button class="primary">利用を申請</button>
+        <fieldset>
+          <legend>利用したい機能</legend>
+          <label><input type="checkbox" id="request-apply"> シフト申請</label>
+          <label><input type="checkbox" id="request-view"> シフト確認</label>
+          <label><input type="checkbox" id="request-admin"> 管理者ページ</label>
+        </fieldset>
+        <button class="primary">利用申請を送信</button>
       </form>
     </section>
     <form id="application" hidden>
@@ -89,12 +91,6 @@
     </section>
     <section id="admin" hidden>
       <h2>管理者ページ</h2>
-      <form id="admin-auth">
-        <label for="password">管理者パスワード</label>
-        <input type="password" id="password" autocomplete="current-password" maxlength="8" pattern="[A-Za-z0-9]{8}" required>
-        <button class="primary">管理画面を開く</button>
-        <p id="admin-auth-feedback" role="status" aria-live="polite"></p>
-      </form>
       <div id="admin-panel" hidden>
         <div id="admin-tabs" role="tablist" aria-label="管理メニュー">
           <button id="tab-shifts" type="button" role="tab" aria-controls="admin-shifts" aria-selected="true">シフト修正</button>
@@ -186,9 +182,9 @@
           </details>
           <div class="admin-settings">
             <h3>公式LINEのリッチメニュー</h3>
-            <img id="rich-menu-preview" src="./rich-menu.png?v=mint-lilac-1" width="2500" height="1686" loading="lazy"
-              alt="管理者本人のLINEリッチメニュー。上段にシフト申請とシフト確認、下段に管理者ページ。">
-            <p class="help">利用者には「休み希望申請」と「シフト確認」が表示されます。</p>
+            <img id="rich-menu-preview" src="./rich-menu-access-7.png?v=access-1" width="2500" height="1686" loading="lazy"
+              alt="すべての機能が許可された場合のLINEリッチメニュー。">
+            <p class="help">承認前は利用申請、承認後は許可した機能を表示します。</p>
             <button id="menu-button" class="secondary" type="button">リッチメニューを設定</button>
             <p id="menu-feedback" role="status" aria-live="polite"></p>
           </div>

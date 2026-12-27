@@ -7,7 +7,6 @@ const weekdays = ['日', '月', '火', '水', '木', '金', '土'];
 const selectedDates = {off: new Set(), work: new Set()};
 let mode = 'off';
 let application;
-let adminPassword = '';
 let editable;
 let editableWeeks = [];
 let bulkEditing = false;
@@ -39,10 +38,6 @@ async function call(action, fields = {}) {
   const result = await response.json();
   if (!result.ok) throw Error(result.message);
   return result.result;
-}
-
-function adminCall(action, fields = {}) {
-  return call(action, {...fields, password: adminPassword});
 }
 
 function options(element, list, label, value, selected) {
@@ -306,6 +301,14 @@ function userPermissionForm(user, staffList, userSelect, feedbackId) {
   title.textContent = user.requested + ' ／ ' + user.display;
   const info = document.createElement('p');
   info.textContent = userStatusLabel[user.status];
+  const requested = !user.requestScope || user.requestScope === 'both'
+    ? ['apply', 'view'] : user.requestScope.split(',');
+  if (user.status === 'pending') {
+    const names = {apply: 'シフト申請', view: 'シフト確認', admin: '管理者ページ'};
+    const preference = user.preference?.role === '午前' ? 'AM' : user.preference?.role;
+    if (preference) info.textContent += ' ／ ' + preference;
+    info.textContent += ' ／ 希望機能 ' + requested.map(key => names[key]).filter(Boolean).join('・');
+  }
   const staff = document.createElement('select');
   const autoOption = '__new_driver__';
   staff.setAttribute('aria-label', user.requested + 'に割り当てるスタッフ');
@@ -332,11 +335,16 @@ function userPermissionForm(user, staffList, userSelect, feedbackId) {
     const input = document.createElement('input');
     input.type = 'checkbox';
     input.checked = user.status === 'pending'
-      ? !user.requestScope || user.requestScope === 'both' || user.requestScope === key
-      : user[key];
+      ? requested.includes(key)
+      : Boolean(user[key]);
     label.append(input, index === 0 ? ' シフト申請を許可' : ' シフト確認を許可');
     return {label, input};
   });
+  const deputyLabel = document.createElement('label');
+  const deputy = document.createElement('input');
+  deputy.type = 'checkbox';
+  deputy.checked = user.deputy === true;
+  deputyLabel.append(deputy, ' 副管理者を許可（シフト修正）');
   const showStaffHelp = () => {
     const registering = staff.value === autoOption && permissions[0].input.checked;
     preferences.hidden = !registering;
@@ -362,9 +370,9 @@ function userPermissionForm(user, staffList, userSelect, feedbackId) {
       const apply = status === 'approved' && permissions[0].input.checked;
       const autoStaff = apply && staff.value === autoOption;
       const preference = autoStaff ? workPreference(preferences) : undefined;
-      const result = await adminCall('adminUser', {userId: user.id, status, staff: staff.value === autoOption ? '' : staff.value,
-        apply, view: permissions[1].input.checked, includeRoster: true, ...(autoStaff && {autoStaff, preference})});
-      const data = result.roster ?? await adminCall('adminList');
+      const result = await call('adminUser', {userId: user.id, status, staff: staff.value === autoOption ? '' : staff.value,
+        apply, view: permissions[1].input.checked, deputy: deputy.checked, includeRoster: true, ...(autoStaff && {autoStaff, preference})});
+      const data = result.roster ?? await call('adminList');
       drawUsers(data, user.id);
       if (autoStaff) drawDriverSettings(data.staff);
       notice(status === 'stopped' ? '利用を停止しました。' :
@@ -376,7 +384,7 @@ function userPermissionForm(user, staffList, userSelect, feedbackId) {
   }, feedbackId);
   save.addEventListener('click', () => update(save, 'approved'));
   stop.addEventListener('click', () => update(stop, 'stopped'));
-  item.append(title, info, staff, staffHelp, ...permissions.map(entry => entry.label), preferences, save);
+  item.append(title, info, staff, staffHelp, ...permissions.map(entry => entry.label), deputyLabel, preferences, save);
   if (user.status === 'stopped') {
     const remove = document.createElement('button');
     remove.className = 'secondary danger';
@@ -407,7 +415,7 @@ function userPermissionForm(user, staffList, userSelect, feedbackId) {
       item.disabled = true;
       userSelect.disabled = true;
       try {
-        const data = await adminCall('adminRemoveUser', {userId: user.id});
+        const data = await call('adminRemoveUser', {userId: user.id});
         drawUsers(data);
         notice('LINE利用者を削除しました。', false, feedbackId);
         get('managed-user')?.focus();
@@ -517,38 +525,39 @@ function lockEditor(locked) {
 async function start() {
   await liff.init({liffId: LIFF_ID});
   const route = new URL(location.href).searchParams.get('page');
-  const page = ['view', 'admin'].includes(route) ? route : 'apply';
-  for (const link of document.querySelectorAll('nav a')) {
-    if (link.getAttribute('href') === '?page=' + page) link.setAttribute('aria-current', 'page');
-  }
+  const requestedPage = ['apply', 'view', 'admin'].includes(route) ? route : 'request';
   if (!liff.isLoggedIn()) {
     notice('シフト管理にはLINEログインが必要です。');
     get('login').hidden = false;
     get('login-button').onclick = () => liff.login({redirectUri: location.origin + location.pathname +
-      '?page=' + page});
+      '?page=' + requestedPage});
     return;
   }
-  const self = await call('bootstrap', {page});
-  get('admin-link').hidden = !self.admin;
+  const self = await call('bootstrap', {page: requestedPage});
   notice('');
-  if (page === 'admin') {
-    if (!self.admin) throw Error('管理者権限がありません。');
-    get('admin').hidden = false;
-    return;
+  const pages = ['apply', 'view', 'admin'];
+  const allowed = pages.filter(page => self[page]);
+  const page = requestedPage === 'request' ? allowed[0] : requestedPage;
+  get('navigation').hidden = allowed.length === 0;
+  for (const destination of pages) {
+    const link = get(destination + '-link');
+    link.hidden = !self[destination];
+    if (destination === page) link.setAttribute('aria-current', 'page');
   }
-  if (self.status === 'new') {
-    get('request-apply').checked = page !== 'view';
-    get('request-view').checked = page === 'view';
-    updateRequestPreferences();
-    get('request').hidden = false;
-    notice('初めて利用する場合は、管理者に利用申請を送信してください。');
-    return;
-  }
-  if (self.status !== 'approved') {
+  if (allowed.length === 0) {
+    if (self.status === 'new') {
+      get('request').hidden = false;
+      return;
+    }
     notice(self.status === 'pending' ? '管理者の承認待ちです。' : '利用が停止されています。');
     return;
   }
   if (self.pageError) throw Error(self.pageError);
+  if (page === 'admin') {
+    if (!self.admin) throw Error('管理者権限がありません。');
+    openManagement(self.management ?? await call('adminList', {includeSchedule: true}));
+    return;
+  }
   if (page === 'view') {
     if (!self.view) throw Error('シフト確認の権限がありません。');
     drawSchedule(self.schedule);
@@ -558,13 +567,11 @@ async function start() {
   openApplication(self.application);
 }
 
-function updateRequestPreferences() {
-  const apply = get('request-apply').checked;
-  get('request-preferences').hidden = !apply;
-  get('request-preferences').disabled = !apply;
-}
-
-get('request-apply').addEventListener('change', updateRequestPreferences);
+get('request-open').addEventListener('click', () => {
+  get('request-open').hidden = true;
+  get('request-form').hidden = false;
+  get('requested-name').focus();
+});
 const applicantPreferences = get('request-preferences');
 applicantPreferences.querySelector('[name="role"]').addEventListener('change', () => updateWarehouseHours(applicantPreferences));
 for (const value of ['off', 'work']) get(value).addEventListener('click', () => {
@@ -574,12 +581,11 @@ for (const value of ['off', 'work']) get(value).addEventListener('click', () => 
 get('request-form').addEventListener('submit', event => {
   event.preventDefault();
   busy(event.submitter, async () => {
-    const apply = get('request-apply').checked;
-    const view = get('request-view').checked;
-    if (!apply && !view) throw Error('利用したい機能を1つ以上選んでください。');
-    const preference = apply ? workPreference(get('request-preferences')) : undefined;
-    const result = await call('request', {name: get('requested-name').value,
-      requestScope: apply && view ? 'both' : apply ? 'apply' : 'view', preference});
+    const chosen = ['apply', 'view', 'admin'].filter(key => get('request-' + key).checked);
+    if (!chosen.length) throw Error('利用したい機能を1つ以上選んでください。');
+    const preference = workPreference(applicantPreferences);
+    const result = await call('request', {name: get('requested-name').value, accessForm: true,
+      requestScope: chosen.join(','), preference});
     get('request').hidden = true;
     notice(result.status === 'pending' ? '管理者に利用申請を送りました。' : '利用状況を確認するため画面を開き直してください。');
   }, 'status');
@@ -624,42 +630,41 @@ function selectAdminTab(selected) {
   }
 }
 
-for (const [index, tab] of adminTabs.entries()) {
+for (const tab of adminTabs) {
   tab.addEventListener('click', () => selectAdminTab(tab));
   tab.addEventListener('keydown', event => {
+    const visible = adminTabs.filter(option => !option.hidden);
+    const current = visible.indexOf(tab);
     const indices = {
-      ArrowLeft: (index + adminTabs.length - 1) % adminTabs.length,
-      ArrowRight: (index + 1) % adminTabs.length,
+      ArrowLeft: (current + visible.length - 1) % visible.length,
+      ArrowRight: (current + 1) % visible.length,
       Home: 0,
-      End: adminTabs.length - 1,
+      End: visible.length - 1,
     };
     if (!Object.hasOwn(indices, event.key)) return;
     event.preventDefault();
-    const selected = adminTabs[indices[event.key]];
+    const selected = visible[indices[event.key]];
     selectAdminTab(selected);
     selected.focus();
   });
 }
 
-get('admin-auth').addEventListener('submit', event => {
-  event.preventDefault();
-  busy(event.submitter, async () => {
-    notice('管理者権限を確認中…', false, 'admin-auth-feedback');
-    const password = get('password').value;
-    const data = await call('adminList', {password, includeSchedule: true});
-    adminPassword = password;
-    get('password').value = '';
+function openManagement(data) {
+  const owner = data.owner === true;
+  for (const tab of adminTabs) tab.hidden = !owner && tab.id !== 'tab-shifts';
+  get('admin-tabs').hidden = !owner;
+  selectAdminTab(get('tab-shifts'));
+  if (owner) {
     drawUsers(data);
     drawDriverSettings(data.staff);
-    drawEditor(data.schedule);
-    get('bulk-mode').hidden = data.bulkEditingAvailable !== true;
     get('broadcast-form').hidden = data.broadcastAvailable !== true;
     get('broadcast-unavailable').hidden = !get('broadcast-form').hidden;
-    get('admin-auth').hidden = true;
-    get('admin-panel').hidden = false;
-    get('tab-shifts').focus();
-  }, 'admin-auth-feedback');
-});
+  }
+  drawEditor(data.schedule);
+  get('bulk-mode').hidden = data.bulkEditingAvailable !== true;
+  get('admin-panel').hidden = false;
+  get('admin').hidden = false;
+}
 function showBroadcastConfirmation(show) {
   get('broadcast-message').readOnly = show;
   get('broadcast-review').hidden = show;
@@ -695,7 +700,7 @@ get('broadcast-form').addEventListener('submit', event => {
     cancel.disabled = true;
     notice('LINEに送信中…', false, 'broadcast-feedback');
     try {
-      await adminCall('adminBroadcast', broadcastDraft);
+      await call('adminBroadcast', broadcastDraft);
       broadcastDraft = undefined;
       get('broadcast-message').value = '';
       showBroadcastConfirmation(false);
@@ -732,7 +737,7 @@ get('driver-settings').addEventListener('submit', event => {
     staff.disabled = true;
     cancel.disabled = true;
     try {
-      const data = await adminCall('adminRemoveDriver', {staff: staff.value});
+      const data = await call('adminRemoveDriver', {staff: staff.value});
       drawUsers(data, get('managed-user')?.value);
       drawDriverSettings(data.staff);
       notice('ドライバーの登録を削除しました。', false, 'driver-feedback');
@@ -752,7 +757,7 @@ get('edit-month').addEventListener('change', async () => {
   }
   lockEditor(true);
   notice('', false, 'edit-feedback');
-  try { drawEditor(await adminCall('adminView', {key: month.value})); }
+  try { drawEditor(await call('adminView', {key: month.value})); }
   catch (error) {
     month.value = editable.key;
     notice(error.message, true, 'edit-feedback');
@@ -816,8 +821,8 @@ get('change').addEventListener('submit', event => {
     lockEditor(true);
     try {
       const action = bulkEditing ? 'adminBatchChange' : 'adminChange';
-      const result = await adminCall(action, {...body, requestId: attemptedChange.id, includeSchedule: true});
-      const schedule = result.schedule ?? await adminCall('adminView', {key: body.key});
+      const result = await call(action, {...body, requestId: attemptedChange.id, includeSchedule: true});
+      const schedule = result.schedule ?? await call('adminView', {key: body.key});
       bulkDraft.clear();
       drawEditor(schedule, selection);
       attemptedChange = undefined;
@@ -829,7 +834,7 @@ get('change').addEventListener('submit', event => {
   }, 'edit-feedback').then(updateBulkControls);
 });
 get('menu-button').addEventListener('click', event => busy(event.currentTarget, async () => {
-  await adminCall('adminMenu');
+  await call('adminMenu');
   notice('公式LINEにリッチメニューを設定しました。', false, 'menu-feedback');
 }, 'menu-feedback'));
 

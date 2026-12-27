@@ -17,6 +17,7 @@ nav, .modes { display: flex; flex-wrap: wrap; gap: 8px; }
 nav a, .secondary, .modes button { background: white; border: 1px solid #bbcdd4; border-radius: 8px; padding: 10px 12px; color: #19354a; }
 nav a { text-decoration: none; }
 nav a[aria-current="page"], .modes button[aria-pressed="true"] { background: #19354a; color: #fff; }
+#status:empty { display: none; }
 #status, #feedback { line-height: 1.55; overflow-wrap: anywhere; }
 [data-kind="error"] { color: #942b49; }
 section, fieldset { border: 1px solid #cfdde4; border-radius: 15px; padding: 15px; margin: 0 0 12px; background: white; min-width: 0; }
