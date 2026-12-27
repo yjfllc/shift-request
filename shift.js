@@ -821,7 +821,10 @@ get('change').addEventListener('submit', event => {
       bulkDraft.clear();
       drawEditor(schedule, selection);
       attemptedChange = undefined;
-      notice(bulkEditing ? (result.count ?? count) + '件のシフトをまとめて更新しました。' : 'シフトを更新しました。', false, 'edit-feedback');
+      const saved = bulkEditing ? (result.count ?? count) + '件のシフトをまとめて更新しました。' : 'シフトを更新しました。';
+      const missing = result.notificationMissing ?? [];
+      const warning = missing.length ? ' LINE通知先が未設定です（' + missing.join('、') + '）。' : '';
+      notice(saved + warning, Boolean(warning), 'edit-feedback');
     } finally { lockEditor(false); }
   }, 'edit-feedback').then(updateBulkControls);
 });
