@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://script.google.com" crossorigin>
   <link rel="stylesheet" href="./shift.css?v=access-1">
   <script defer src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
-  <script defer src="./shift.js?v=restore-request-1"></script>
+  <script defer src="./shift.js?v=auto-repair-1"></script>
 </head>
 <body>
   <header><div class="wrap">
@@ -92,6 +92,12 @@
     </section>
     <section id="admin" hidden>
       <h2>管理者ページ</h2>
+      <div class="admin-settings" id="admin-recovery" hidden>
+        <h3>システムの状態</h3>
+        <p id="recovery-issues" class="help"></p>
+        <button id="repair-system" class="primary" type="button" hidden>自動修復</button>
+        <p id="recovery-feedback" role="status" aria-live="polite"></p>
+      </div>
       <div id="admin-panel" hidden>
         <div id="admin-tabs" role="tablist" aria-label="管理メニュー">
           <button id="tab-shifts" type="button" role="tab" aria-controls="admin-shifts" aria-selected="true">シフト修正</button>
