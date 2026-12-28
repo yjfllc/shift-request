@@ -540,7 +540,20 @@ async function start() {
       '?page=' + requestedPage});
     return;
   }
-  const self = await call('bootstrap', {page: requestedPage});
+  let self;
+  try {
+    self = await call('bootstrap', {page: requestedPage});
+    if (requestedPage === 'admin' && self.pageError) throw Error(self.pageError);
+  } catch (error) {
+    if (requestedPage === 'admin') {
+      const recovery = await call('adminRecoveryStatus').catch(() => null);
+      if (recovery?.issues.length) {
+        drawRecovery(recovery);
+        get('admin').hidden = false;
+      }
+    }
+    throw error;
+  }
   notice('');
   const pages = ['apply', 'view', 'admin'];
   const allowed = pages.filter(page => self[page]);
@@ -663,6 +676,7 @@ function openManagement(data) {
   get('admin-tabs').hidden = !owner;
   selectAdminTab(get('tab-shifts'));
   if (owner) {
+    drawRecovery(data.recovery);
     drawUsers(data);
     drawDriverSettings(data.staff);
     get('broadcast-form').hidden = data.broadcastAvailable !== true;
@@ -673,6 +687,30 @@ function openManagement(data) {
   get('admin-panel').hidden = false;
   get('admin').hidden = false;
 }
+
+function drawRecovery(data, keepResult = false) {
+  const issues = data?.issues ?? [];
+  get('recovery-issues').textContent = issues.length
+    ? 'エラーのある処理　' + issues.map(issue => issue.label).join('・')
+    : '';
+  get('repair-system').hidden = !issues.length;
+  get('admin-recovery').hidden = !issues.length && !keepResult;
+}
+
+get('repair-system').addEventListener('click', event => {
+  const button = event.currentTarget;
+  if (button.hidden || button.disabled) return;
+  busy(button, async () => {
+    notice('エラーのある処理を再試行しています…', false, 'recovery-feedback');
+    const result = await call('adminRepair');
+    drawRecovery(result, true);
+    const message = result.issues.length
+      ? 'エラーが残っています。表示された項目を確認してください。'
+      : result.attempted ? '再試行が完了しました。' : '現在、自動修復が必要なエラーはありません。';
+    notice(message, Boolean(result.issues.length), 'recovery-feedback');
+  }, 'recovery-feedback');
+});
+
 function showBroadcastConfirmation(show) {
   get('broadcast-message').readOnly = show;
   get('broadcast-review').hidden = show;
