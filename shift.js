@@ -7,6 +7,8 @@ const weekdays = ['日', '月', '火', '水', '木', '金', '土'];
 const selectedDates = {off: new Set(), work: new Set()};
 let mode = 'off';
 let application;
+let applicationDraft;
+let submittingApplication = false;
 let editable;
 let editableWeeks = [];
 let bulkEditing = false;
@@ -22,6 +24,7 @@ let broadcastDraft;
 let activeStaffPage;
 let pageRequest = 0;
 let pendingActions = 0;
+const readActions = new Set(['bootstrap', 'load', 'view', 'adminList', 'adminView', 'adminRecoveryStatus']);
 
 function notice(message, failed = false, target = 'status') {
   get(target).textContent = message;
@@ -31,14 +34,26 @@ function notice(message, failed = false, target = 'status') {
 async function call(action, fields = {}) {
   const token = liff.getIDToken();
   if (!token) throw Error('LINEから開き直してログインしてください。');
-  const response = await fetch(API, {
-    method: 'POST',
-    credentials: 'omit',
-    headers: {'Content-Type': 'text/plain;charset=UTF-8'},
-    body: JSON.stringify({action, idToken: token, ...fields}),
-  });
-  if (!response.ok) throw Error('通信できませんでした。時間をおいて再度お試しください。');
-  const result = await response.json();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), readActions.has(action) ? 18000 : 45000);
+  let result;
+  try {
+    const response = await fetch(API, {
+      method: 'POST',
+      credentials: 'omit',
+      headers: {'Content-Type': 'text/plain;charset=UTF-8'},
+      body: JSON.stringify({action, idToken: token, ...fields}),
+      signal: controller.signal,
+    });
+    if (!response.ok) throw Error('HTTP ' + response.status);
+    result = await response.json();
+    if (typeof result?.ok !== 'boolean') throw Error('Invalid response');
+  } catch (error) {
+    const message = controller.signal.aborted ? '通信に時間がかかっています。' : '通信結果を確認できませんでした。';
+    throw Object.assign(Error(message), {retryable: true});
+  } finally {
+    clearTimeout(timeout);
+  }
   if (!result.ok) throw Error(result.message);
   return result.result;
 }
@@ -76,15 +91,51 @@ function drawCalendar() {
   }
 }
 
-function openApplication(data) {
-  application = data;
+function applicationBody() {
+  return {key: application.key, off: [...selectedDates.off].sort(),
+    work: [...selectedDates.work].sort(), other: get('other').value.trim()};
+}
+
+function hasApplicationChanges(body) {
+  const saved = application.submission;
+  const baseline = {key: application.key, off: [...(saved?.off ?? [])].sort(),
+    work: [...(saved?.work ?? [])].sort(), other: (saved?.other ?? '').trim()};
+  return JSON.stringify(body) !== JSON.stringify(baseline);
+}
+
+function showApplicationState() {
+  const saved = Boolean(application.submission);
+  const dirty = hasApplicationChanges(applicationBody());
+  const state = get('application-submission');
+  state.dataset.state = dirty ? 'draft' : saved ? 'submitted' : 'new';
+  state.textContent = dirty ? '未送信の変更があります' : saved ? '提出済み' : '未提出';
+  const send = get('application-send');
+  send.disabled = submittingApplication || (saved && !dirty);
+  send.textContent = submittingApplication ? '送信結果を確認中…' :
+    !dirty ? (saved ? '提出済み' : '希望なしで提出') : saved ? '変更を送信' : '希望を送信';
+  get('application-restore').hidden = !saved || !dirty;
+  get('application-restore').disabled = submittingApplication;
+}
+
+function setApplicationInputs(values) {
   for (const kind of ['off', 'work']) {
     selectedDates[kind].clear();
-    for (const label of data.submission?.[kind] ?? []) selectedDates[kind].add(label);
+    for (const label of values?.[kind] ?? []) selectedDates[kind].add(label);
   }
-  get('other').value = data.submission?.other ?? '';
-  get('application-submission').hidden = !data.submission;
-  get('application-send').textContent = data.submission ? '希望を再送信' : '希望を送信';
+  get('other').value = values?.other ?? '';
+}
+
+function openApplication(data) {
+  application = data;
+  const restoreDraft = applicationDraft?.body.key === data.key && applicationDraft?.name === data.name;
+  if (!restoreDraft) {
+    applicationDraft = undefined;
+  }
+  if (attemptedApplication?.key !== data.key || attemptedApplication?.name !== data.name) {
+    attemptedApplication = undefined;
+  }
+  setApplicationInputs(restoreDraft ? applicationDraft.body : data.submission);
+  notice('', false, 'application-feedback');
   get('person').textContent = data.name + 'さんの希望日カレンダー';
   get('period').textContent = data.key + '分 ／ 締切 ' + data.deadline + '（日本時間）';
   const calendar = get('calendar');
@@ -109,10 +160,12 @@ function openApplication(data) {
         selectedDates[mode === 'off' ? 'work' : 'off'].delete(day.label);
       }
       drawCalendar();
+      showApplicationState();
     });
     calendar.append(button);
   }
   drawCalendar();
+  showApplicationState();
   get('application').hidden = false;
 }
 
@@ -554,9 +607,14 @@ async function start() {
 
 async function loadPage(requestedPage) {
   const request = ++pageRequest;
+  if (!get('application').hidden && application) {
+    const body = applicationBody();
+    applicationDraft = hasApplicationChanges(body) ? {name: application.name, body} : undefined;
+  }
   get('application').hidden = true;
   get('viewer').hidden = true;
   get('request').hidden = true;
+  get('page-retry').hidden = true;
   notice('シフト情報を読み込み中…');
   let self;
   try {
@@ -565,7 +623,7 @@ async function loadPage(requestedPage) {
   } catch (error) {
     if (request !== pageRequest) return;
     get('navigation').hidden = true;
-    if (requestedPage === 'admin') {
+    if (requestedPage === 'admin' && !error.retryable) {
       const recovery = await call('adminRecoveryStatus').catch(() => null);
       if (recovery?.issues.length) {
         drawRecovery(recovery);
@@ -575,6 +633,10 @@ async function loadPage(requestedPage) {
     throw error;
   }
   if (request !== pageRequest) return;
+  if (!self.apply) {
+    applicationDraft = undefined;
+    attemptedApplication = undefined;
+  }
   notice('');
   const pages = ['apply', 'view', 'admin'];
   const allowed = pages.filter(page => self[page]);
@@ -612,13 +674,17 @@ async function loadPage(requestedPage) {
 
 function reportPageError(error) {
   notice(error.message || 'LINEから開き直してください。', true);
+  get('page-retry').hidden = !error.retryable;
 }
+
+get('page-retry').addEventListener('click', () => loadPage(requestedRoute()).catch(reportPageError));
 
 for (const page of ['apply', 'view']) {
   get(page + '-link').addEventListener('click', event => {
-    if (!activeStaffPage || pendingActions || event.defaultPrevented || event.button > 0 ||
+    if (!activeStaffPage || event.defaultPrevented || event.button > 0 ||
         event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
+    if (pendingActions) return;
     if (requestedRoute() === page) return;
     history.pushState(null, '', event.currentTarget.getAttribute('href'));
     loadPage(page).catch(reportPageError);
@@ -657,17 +723,38 @@ get('request-form').addEventListener('submit', event => {
     notice(result.status === 'pending' ? '管理者に利用申請を送りました。' : '利用状況を確認するため画面を開き直してください。');
   }, 'status');
 });
-get('application').addEventListener('submit', event => {
+get('other').addEventListener('input', showApplicationState);
+get('application-restore').addEventListener('click', () => {
+  setApplicationInputs(application.submission);
+  attemptedApplication = undefined;
+  notice('', false, 'application-feedback');
+  drawCalendar();
+  showApplicationState();
+});
+get('application').addEventListener('submit', async event => {
   event.preventDefault();
-  busy(event.submitter, async () => {
-    const body = {key: application.key, off: [...selectedDates.off].sort(),
-      work: [...selectedDates.work].sort(), other: get('other').value};
-    attemptedApplication = requestId(attemptedApplication, body);
-    await call('submit', {...body, requestId: attemptedApplication.id});
+  const send = get('application-send');
+  if (send.disabled) return;
+  const body = applicationBody();
+  submittingApplication = true;
+  await busy(send, async () => {
+    showApplicationState();
+    attemptedApplication = {...requestId(attemptedApplication, body), key: body.key, name: application.name};
+    try {
+      await call('submit', {...body, requestId: attemptedApplication.id});
+    } catch (error) {
+      if (error.retryable) {
+        throw Error('送信結果を確認できませんでした。入力内容はそのままです。同じ内容で再送信できます。');
+      }
+      throw error;
+    }
+    application.submission = body;
     attemptedApplication = undefined;
-    get('application-send').textContent = '希望を再送信';
-    notice('希望を送信しました。開き直すと送信済みの内容が表示されます。', false, 'feedback');
-  });
+    applicationDraft = undefined;
+    notice('提出を受け付けました。', false, 'application-feedback');
+  }, 'application-feedback');
+  submittingApplication = false;
+  showApplicationState();
 });
 get('view-month').addEventListener('change', async () => {
   const month = get('view-month');
@@ -678,8 +765,10 @@ get('view-month').addEventListener('change', async () => {
     const schedule = await call('view', {key: month.value});
     if (request === pageRequest) drawSchedule(schedule);
   } catch (error) {
-    month.value = publishedSchedule?.key || '';
-    notice(error.message, true, 'feedback');
+    if (request === pageRequest) {
+      month.value = publishedSchedule?.key || '';
+      notice(error.message, true, 'feedback');
+    }
   } finally { month.disabled = false; }
 });
 for (const [id, step] of [['previous-week', -1], ['next-week', 1]]) {
