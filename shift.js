@@ -19,6 +19,9 @@ const firstVisibleWeek = {'2027-01': 1};
 let attemptedApplication;
 let attemptedChange;
 let broadcastDraft;
+let activeStaffPage;
+let pageRequest = 0;
+let pendingActions = 0;
 
 function notice(message, failed = false, target = 'status') {
   get(target).textContent = message;
@@ -46,6 +49,7 @@ function options(element, list, label, value, selected) {
 }
 
 async function busy(button, task, target = 'feedback') {
+  pendingActions++;
   button.disabled = true;
   notice('', false, target);
   try {
@@ -54,6 +58,7 @@ async function busy(button, task, target = 'feedback') {
     notice(error.message || '処理に失敗しました。', true, target);
   } finally {
     button.disabled = false;
+    pendingActions--;
   }
 }
 
@@ -529,10 +534,14 @@ function lockEditor(locked) {
   get('edit-fields').disabled = locked;
 }
 
+function requestedRoute() {
+  const route = new URL(location.href).searchParams.get('page');
+  return ['apply', 'view', 'admin'].includes(route) ? route : 'request';
+}
+
 async function start() {
   await liff.init({liffId: LIFF_ID});
-  const route = new URL(location.href).searchParams.get('page');
-  const requestedPage = ['apply', 'view', 'admin'].includes(route) ? route : 'request';
+  const requestedPage = requestedRoute();
   if (!liff.isLoggedIn()) {
     notice('シフト管理にはLINEログインが必要です。');
     get('login').hidden = false;
@@ -540,11 +549,22 @@ async function start() {
       '?page=' + requestedPage});
     return;
   }
+  await loadPage(requestedPage);
+}
+
+async function loadPage(requestedPage) {
+  const request = ++pageRequest;
+  get('application').hidden = true;
+  get('viewer').hidden = true;
+  get('request').hidden = true;
+  notice('シフト情報を読み込み中…');
   let self;
   try {
     self = await call('bootstrap', {page: requestedPage});
     if (requestedPage === 'admin' && self.pageError) throw Error(self.pageError);
   } catch (error) {
+    if (request !== pageRequest) return;
+    get('navigation').hidden = true;
     if (requestedPage === 'admin') {
       const recovery = await call('adminRecoveryStatus').catch(() => null);
       if (recovery?.issues.length) {
@@ -554,15 +574,18 @@ async function start() {
     }
     throw error;
   }
+  if (request !== pageRequest) return;
   notice('');
   const pages = ['apply', 'view', 'admin'];
   const allowed = pages.filter(page => self[page]);
   const page = requestedPage === 'request' ? allowed[0] : requestedPage;
+  activeStaffPage = ['apply', 'view'].includes(page) && self[page] ? page : undefined;
   get('navigation').hidden = allowed.length === 0;
   for (const destination of pages) {
     const link = get(destination + '-link');
     link.hidden = !self[destination];
     if (destination === page) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
   }
   if (allowed.length === 0) {
     if (self.status === 'new') {
@@ -586,6 +609,30 @@ async function start() {
   if (!self.apply) throw Error('シフト申請の権限がありません。');
   openApplication(self.application);
 }
+
+function reportPageError(error) {
+  notice(error.message || 'LINEから開き直してください。', true);
+}
+
+for (const page of ['apply', 'view']) {
+  get(page + '-link').addEventListener('click', event => {
+    if (!activeStaffPage || pendingActions || event.defaultPrevented || event.button > 0 ||
+        event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (requestedRoute() === page) return;
+    history.pushState(null, '', event.currentTarget.getAttribute('href'));
+    loadPage(page).catch(reportPageError);
+  });
+}
+
+window.addEventListener('popstate', () => {
+  const page = requestedRoute();
+  if (!activeStaffPage || pendingActions || page === 'admin') {
+    location.reload();
+    return;
+  }
+  loadPage(page).catch(reportPageError);
+});
 
 get('request-open').addEventListener('click', () => {
   get('request-open').hidden = true;
@@ -624,10 +671,13 @@ get('application').addEventListener('submit', event => {
 });
 get('view-month').addEventListener('change', async () => {
   const month = get('view-month');
+  const request = pageRequest;
   month.disabled = true;
   notice('', false, 'feedback');
-  try { drawSchedule(await call('view', {key: month.value})); }
-  catch (error) {
+  try {
+    const schedule = await call('view', {key: month.value});
+    if (request === pageRequest) drawSchedule(schedule);
+  } catch (error) {
     month.value = publishedSchedule?.key || '';
     notice(error.message, true, 'feedback');
   } finally { month.disabled = false; }
@@ -884,4 +934,4 @@ get('menu-button').addEventListener('click', event => busy(event.currentTarget, 
   notice('公式LINEにリッチメニューを設定しました。', false, 'menu-feedback');
 }, 'menu-feedback'));
 
-start().catch(error => notice(error.message || 'LINEから開き直してください。', true));
+start().catch(reportPageError);
