@@ -19,6 +19,7 @@ nav a { text-decoration: none; }
 nav a[aria-current="page"], .modes button[aria-pressed="true"] { background: #19354a; color: #fff; }
 #status:empty { display: none; }
 #status, #feedback { line-height: 1.55; overflow-wrap: anywhere; }
+#page-retry { min-height: 44px; margin-bottom: 12px; }
 [data-kind="error"] { color: #942b49; }
 section, fieldset { border: 1px solid #cfdde4; border-radius: 15px; padding: 15px; margin: 0 0 12px; background: white; min-width: 0; }
 legend, label { font-weight: 700; }
@@ -69,6 +70,15 @@ button:disabled { opacity: .55; cursor: default; }
 .date { min-height: 42px; border: 1px solid #d4e0e6; border-radius: 7px; background: #f8fbfc; color: #19354a; }
 .date[aria-pressed="true"] { background: #8e3555; color: white; }
 .calendar[data-mode="work"] .date[aria-pressed="true"] { background: #116452; color: white; }
+.submission-state {
+  border-radius: 8px; padding: 9px 12px; background: #edf3f5;
+  color: #19354a; font-size: .9rem; font-weight: 700;
+}
+.submission-state[data-state="submitted"] { background: #e2f4ed; color: #115444; }
+.submission-state[data-state="draft"] { background: #fff0d8; color: #744707; }
+.application-actions { display: grid; gap: 8px; }
+.application-actions p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.application-actions .secondary { min-height: 44px; }
 .help { color: #42566a; font-size: .87rem; line-height: 1.5; }
 .table-scroll { overflow: auto; max-height: 65vh; }
 table { border-collapse: collapse; width: 100%; font-size: .86rem; }
