@@ -24,6 +24,7 @@ let broadcastDraft;
 let activeStaffPage;
 let pageRequest = 0;
 let pendingActions = 0;
+let editableScheduleDates = [];
 const readActions = new Set(['bootstrap', 'load', 'view', 'adminList', 'adminView', 'adminRecoveryStatus']);
 
 function notice(message, failed = false, target = 'status') {
@@ -814,6 +815,13 @@ function openManagement(data) {
   const noticeTime = owner && data.deadlineNoticeTime;
   get('deadline-notice-settings').hidden = !noticeTime;
   if (noticeTime) get('deadline-notice-time').value = noticeTime;
+  editableScheduleDates = owner ? data.scheduleDates ?? [] : [];
+  get('schedule-dates-settings').hidden = !editableScheduleDates.length;
+  if (editableScheduleDates.length) {
+    options(get('schedule-dates-month'), editableScheduleDates, item => item.key, item => item.key,
+      editableScheduleDates[0].key);
+    drawScheduleDateSettings();
+  }
   for (const tab of adminTabs) tab.hidden = !owner && tab.id !== 'tab-shifts';
   get('admin-tabs').hidden = !owner;
   selectAdminTab(get('tab-shifts'));
@@ -841,11 +849,57 @@ get('deadline-notice-form').addEventListener('submit', event => {
     try {
       const result = await call('adminDeadlineNotice', {time});
       input.value = result.time;
-      notice('毎月1日 ' + result.time + '（日本時間）に設定しました。', false, 'deadline-notice-feedback');
+      notice('配信時刻を ' + result.time + '（日本時間）に設定しました。', false, 'deadline-notice-feedback');
     } finally {
       input.disabled = false;
     }
   }, 'deadline-notice-feedback');
+});
+
+function drawScheduleDateSettings() {
+  const month = get('schedule-dates-month');
+  const dates = editableScheduleDates.find(item => item.key === month.value);
+  if (!dates) return;
+  const noticeDate = get('schedule-notice-date');
+  const deadline = get('schedule-deadline-date');
+  for (const field of [noticeDate, deadline]) {
+    field.min = dates.minDate;
+    field.max = dates.maxDate;
+  }
+  noticeDate.value = dates.noticeDate;
+  noticeDate.disabled = dates.noticeSent;
+  deadline.value = dates.deadlineDate;
+  get('schedule-dates-status').textContent = dates.noticeSent
+    ? 'この月の案内は配信処理済みです。' : '配信日と締切日は対象月の前月から選べます。';
+}
+
+get('schedule-dates-month').addEventListener('change', () => {
+  notice('', false, 'schedule-dates-feedback');
+  drawScheduleDateSettings();
+});
+get('schedule-dates-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const save = get('save-schedule-dates');
+  if (get('schedule-dates-settings').hidden || save.disabled) return;
+  const month = get('schedule-dates-month');
+  const noticeDate = get('schedule-notice-date');
+  const deadline = get('schedule-deadline-date');
+  const change = {key: month.value, noticeDate: noticeDate.value, deadlineDate: deadline.value};
+  const previous = editableScheduleDates.find(item => item.key === change.key);
+  if (!previous) return;
+  busy(save, async () => {
+    const fields = [month, noticeDate, deadline];
+    fields.forEach(field => { field.disabled = true; });
+    try {
+      const result = await call('adminScheduleDates', change);
+      Object.assign(previous, result);
+      drawScheduleDateSettings();
+      notice(result.key + '分の日程を保存しました。', false, 'schedule-dates-feedback');
+    } finally {
+      month.disabled = deadline.disabled = false;
+      noticeDate.disabled = previous.noticeSent;
+    }
+  }, 'schedule-dates-feedback');
 });
 
 function drawRecovery(data, keepResult = false) {

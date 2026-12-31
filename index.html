@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
   <link rel="stylesheet" href="./shift.css?v=application-1">
   <script defer src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
-  <script defer src="./shift.js?v=deadline-notice-1"></script>
+  <script defer src="./shift.js?v=schedule-dates-1"></script>
 </head>
 <body>
   <header><div class="wrap">
@@ -181,13 +181,27 @@
         <div id="admin-settings" class="admin-tabpanel" role="tabpanel" aria-labelledby="tab-settings" hidden>
           <div class="admin-settings" id="deadline-notice-settings" hidden>
             <h3>締切の自動案内</h3>
-            <p class="help" id="deadline-notice-help">毎月1日に、承認済みでシフト申請ができる人へLINEで案内します。その月の案内がすでに配信処理済みの場合は、翌月から反映します。</p>
+            <p class="help" id="deadline-notice-help">承認済みでシフト申請ができる人へ、設定日にLINEで案内します。配信時刻は各月共通の日本時間です。</p>
             <form id="deadline-notice-form">
               <label for="deadline-notice-time">配信時刻（日本時間）</label>
               <input id="deadline-notice-time" type="time" required aria-describedby="deadline-notice-help">
               <button id="save-deadline-notice" class="primary" type="submit">配信時刻を保存</button>
             </form>
             <p id="deadline-notice-feedback" role="status" aria-live="polite"></p>
+          </div>
+          <div class="admin-settings" id="schedule-dates-settings" hidden>
+            <h3>月別の配信日と締切日</h3>
+            <form id="schedule-dates-form">
+              <label for="schedule-dates-month">シフトの対象月</label>
+              <select id="schedule-dates-month" required></select>
+              <label for="schedule-notice-date">配信日</label>
+              <input id="schedule-notice-date" type="date" required>
+              <label for="schedule-deadline-date">締切日（23:59まで）</label>
+              <input id="schedule-deadline-date" type="date" required>
+              <p class="help" id="schedule-dates-status"></p>
+              <button id="save-schedule-dates" type="submit" class="primary">日程を保存</button>
+            </form>
+            <p id="schedule-dates-feedback" role="status" aria-live="polite"></p>
           </div>
           <details class="admin-settings">
             <summary>登録ドライバーの設定</summary>
