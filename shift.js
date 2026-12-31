@@ -811,6 +811,9 @@ for (const tab of adminTabs) {
 
 function openManagement(data) {
   const owner = data.owner === true;
+  const noticeTime = owner && data.deadlineNoticeTime;
+  get('deadline-notice-settings').hidden = !noticeTime;
+  if (noticeTime) get('deadline-notice-time').value = noticeTime;
   for (const tab of adminTabs) tab.hidden = !owner && tab.id !== 'tab-shifts';
   get('admin-tabs').hidden = !owner;
   selectAdminTab(get('tab-shifts'));
@@ -826,6 +829,24 @@ function openManagement(data) {
   get('admin-panel').hidden = false;
   get('admin').hidden = false;
 }
+
+get('deadline-notice-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const save = get('save-deadline-notice');
+  if (get('deadline-notice-settings').hidden || save.disabled) return;
+  const input = get('deadline-notice-time');
+  const time = input.value;
+  busy(save, async () => {
+    input.disabled = true;
+    try {
+      const result = await call('adminDeadlineNotice', {time});
+      input.value = result.time;
+      notice('毎月1日 ' + result.time + '（日本時間）に設定しました。', false, 'deadline-notice-feedback');
+    } finally {
+      input.disabled = false;
+    }
+  }, 'deadline-notice-feedback');
+});
 
 function drawRecovery(data, keepResult = false) {
   const issues = data?.issues ?? [];
