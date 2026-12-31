@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
   <link rel="stylesheet" href="./shift.css?v=application-1">
   <script defer src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
-  <script defer src="./shift.js?v=application-1"></script>
+  <script defer src="./shift.js?v=deadline-notice-1"></script>
 </head>
 <body>
   <header><div class="wrap">
@@ -179,6 +179,16 @@
           <div id="users"></div>
         </div>
         <div id="admin-settings" class="admin-tabpanel" role="tabpanel" aria-labelledby="tab-settings" hidden>
+          <div class="admin-settings" id="deadline-notice-settings" hidden>
+            <h3>締切の自動案内</h3>
+            <p class="help" id="deadline-notice-help">毎月1日に、承認済みでシフト申請ができる人へLINEで案内します。その月の案内がすでに配信処理済みの場合は、翌月から反映します。</p>
+            <form id="deadline-notice-form">
+              <label for="deadline-notice-time">配信時刻（日本時間）</label>
+              <input id="deadline-notice-time" type="time" required aria-describedby="deadline-notice-help">
+              <button id="save-deadline-notice" class="primary" type="submit">配信時刻を保存</button>
+            </form>
+            <p id="deadline-notice-feedback" role="status" aria-live="polite"></p>
+          </div>
           <details class="admin-settings">
             <summary>登録ドライバーの設定</summary>
             <form id="driver-settings">
